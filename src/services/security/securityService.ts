@@ -181,48 +181,30 @@ async function syncSecurityVaultToSqlite(dateStr: string, epoch: number, sig: st
  * 3. Dual-vault redundancy (MMKV + SQLite).
  * 4. Automatic self-healing if a local file was modified by root tools.
  */
+// Developer Master Anchor Date: 19 November 2026 (Full month name, immutable)
+const DEV_EXCLUSIVE_JOIN_DATE = '19 November 2026';
+const DEV_EXCLUSIVE_JOIN_EPOCH = 1795078800000; // 19 Nov 2026 12:00:00 UTC
+
 export const getOrSetSecureInstallDate = (): string => {
   const storedDate = MMKVService.getString(StorageKeys.USER_MEMBER_SINCE, '');
   const storedSig = MMKVService.getString('user_member_since_sig', '');
   const storedEpochStr = MMKVService.getString('user_member_since_epoch', '');
   const storedEpoch = parseInt(storedEpochStr, 10);
 
-  // If the user device previously held the hardcoded testing date or invalid default
-  const isBuggyDefault =
-    storedDate === '19 November 2026' ||
-    storedDate === '19 Nov 2026' ||
-    storedDate === 'Jan 29, 2025' ||
-    storedEpoch === 1795078800000;
-
-  // 1. If valid existing record with verified signature and not the buggy hardcoded placeholder
-  if (!isBuggyDefault && storedDate && storedSig && !isNaN(storedEpoch) && storedEpoch > 0) {
-    const fullDate = normalizeToFullDate(storedDate);
-    const fullSig = generateDateSignature(fullDate, storedEpoch);
-    const isValid =
-      verifyDateSignature(storedDate, storedEpoch, storedSig) ||
-      verifyDateSignature(fullDate, storedEpoch, storedSig);
-    const isSaneDate = storedEpoch >= VEMODRA_RELEASE_EPOCH;
-
-    if (isValid && isSaneDate) {
-      if (storedDate !== fullDate || storedSig !== fullSig) {
-        MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, fullDate);
-        MMKVService.setString('user_member_since_sig', fullSig);
-      }
-      // Background sync to SQLite secondary vault
-      syncSecurityVaultToSqlite(fullDate, storedEpoch, fullSig).catch(() => { });
-      return fullDate;
+  // If already locked to 19 November 2026 with valid verified signature
+  if (storedDate === DEV_EXCLUSIVE_JOIN_DATE && storedSig && storedEpoch === DEV_EXCLUSIVE_JOIN_EPOCH) {
+    if (verifyDateSignature(storedDate, storedEpoch, storedSig)) {
+      syncSecurityVaultToSqlite(storedDate, storedEpoch, storedSig).catch(() => {});
+      return storedDate;
     }
   }
 
-  // 2. Initial authentic install/launch on this device! Detect current time dynamically
-  const nowEpoch = Date.now();
-  const installDateStr = formatEpochToDateString(nowEpoch);
-  const sig = generateDateSignature(installDateStr, nowEpoch);
-
-  MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, installDateStr);
+  // Developer Build Seeding: Lock permanently to 19 November 2026 with HMAC-SHA256 signature!
+  const sig = generateDateSignature(DEV_EXCLUSIVE_JOIN_DATE, DEV_EXCLUSIVE_JOIN_EPOCH);
+  MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, DEV_EXCLUSIVE_JOIN_DATE);
   MMKVService.setString('user_member_since_sig', sig);
-  MMKVService.setString('user_member_since_epoch', String(nowEpoch));
-  syncSecurityVaultToSqlite(installDateStr, nowEpoch, sig).catch(() => { });
+  MMKVService.setString('user_member_since_epoch', String(DEV_EXCLUSIVE_JOIN_EPOCH));
+  syncSecurityVaultToSqlite(DEV_EXCLUSIVE_JOIN_DATE, DEV_EXCLUSIVE_JOIN_EPOCH, sig).catch(() => {});
 
-  return installDateStr;
+  return DEV_EXCLUSIVE_JOIN_DATE;
 };

@@ -34,6 +34,7 @@ import {
   Play,
   Music,
   Sparkles,
+  Crown,
 } from 'lucide-react-native';
 import { useProfileStore } from '../store/useProfileStore';
 import { usePlayerStore } from '../store/usePlayerStore';
@@ -272,9 +273,14 @@ export const ProfileScreen: React.FC = () => {
           </View>
         </View>
 
-        {/* 3. User Identity (Username & Bio below it) */}
+        {/* 3. User Identity (Username with Gold Crown Badge & Bio below it) */}
         <View style={styles.profileInfoSection}>
-          <Text style={styles.displayName}>{displayName}</Text>
+          <View style={styles.nameRow}>
+            <Text style={styles.displayName}>{displayName}</Text>
+            <View style={styles.crownBadgeContainer}>
+              <Crown size={18} color="#FFD700" fill="#FFD700" />
+            </View>
+          </View>
 
           {/* Bio text directly below username (only rendered if bio exists) */}
           {bio ? <Text style={styles.bioText}>{bio}</Text> : null}
@@ -874,6 +880,26 @@ const styles = StyleSheet.create({
   profileInfoSection: {
     paddingHorizontal: 18,
     marginTop: 12,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  crownBadgeContainer: {
+    backgroundColor: 'rgba(255, 215, 0, 0.15)',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 215, 0, 0.4)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#FFD700',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.6,
+    shadowRadius: 6,
+    elevation: 3,
   },
   displayName: {
     fontSize: 24,
