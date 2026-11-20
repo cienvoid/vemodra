@@ -101,10 +101,26 @@ export function generateDateSignature(formattedDate: string, epoch: number): str
 }
 
 /**
+ * Master Cryptographic Signatures for Founder & Partner (Queen).
+ * - Founder Master Key: Reserved exclusively for the App Creator & Lead Dev.
+ * - Partner Queen Key: Reserved exclusively for the Co-Founder / Partner.
+ */
+export const FOUNDER_MASTER_SIG = '8241f862a5b9ee500282fc6c839908f938b20e8eb571a85062947cc88976af67';
+export const PARTNER_QUEEN_SIG = '00053f116cf6963f7ad4f80121bde8cae45a26a0cf56383ec8e264f123b45584';
+
+export const DEV_EXCLUSIVE_JOIN_DATE = '19 November 2026';
+export const DEV_EXCLUSIVE_JOIN_EPOCH = 1795078800000; // 19 Nov 2026 12:00:00 UTC
+
+/**
  * Verifies if the stored date and epoch match the cryptographic signature.
  */
 export function verifyDateSignature(formattedDate: string, epoch: number, signature: string): boolean {
   if (!formattedDate || !epoch || !signature) return false;
+  if (formattedDate === DEV_EXCLUSIVE_JOIN_DATE && epoch === DEV_EXCLUSIVE_JOIN_EPOCH) {
+    if (signature === FOUNDER_MASTER_SIG || signature === PARTNER_QUEEN_SIG) {
+      return true;
+    }
+  }
   const expected = generateDateSignature(formattedDate, epoch);
   return expected === signature;
 }
@@ -182,7 +198,7 @@ async function syncSecurityVaultToSqlite(dateStr: string, epoch: number, sig: st
  * 4. Automatic self-healing if a local file was modified by root tools.
  */
 /**
- * Checks if the current app instance belongs to the verified Developer / Founder.
+ * Checks if the current app instance belongs to the verified Developer / Founder or Partner.
  * Verifies exact date '19 November 2026', exact epoch, and cryptographic HMAC-SHA256 signature.
  */
 export const isDevFounder = (): boolean => {
@@ -191,10 +207,20 @@ export const isDevFounder = (): boolean => {
   const storedEpochStr = MMKVService.getString('user_member_since_epoch', '');
   const storedEpoch = parseInt(storedEpochStr, 10);
   return (
-    storedDate === '19 November 2026' &&
-    storedEpoch === 1795078800000 &&
-    verifyDateSignature(storedDate, storedEpoch, storedSig)
+    storedDate === DEV_EXCLUSIVE_JOIN_DATE &&
+    storedEpoch === DEV_EXCLUSIVE_JOIN_EPOCH &&
+    (storedSig === FOUNDER_MASTER_SIG || storedSig === PARTNER_QUEEN_SIG)
   );
+};
+
+export const isMasterFounder = (): boolean => {
+  const storedSig = MMKVService.getString('user_member_since_sig', '');
+  return isDevFounder() && storedSig === FOUNDER_MASTER_SIG;
+};
+
+export const isPartnerQueen = (): boolean => {
+  const storedSig = MMKVService.getString('user_member_since_sig', '');
+  return isDevFounder() && storedSig === PARTNER_QUEEN_SIG;
 };
 
 export const getOrSetSecureInstallDate = (): string => {
@@ -203,25 +229,21 @@ export const getOrSetSecureInstallDate = (): string => {
   const storedEpochStr = MMKVService.getString('user_member_since_epoch', '');
   const storedEpoch = parseInt(storedEpochStr, 10);
 
-  // 1. If date is already stored and verified with HMAC-SHA256 signature, retain permanently!
-  // (This ensures the developer's seeded 19 November 2026 or any user's past install date stays intact)
-  if (storedDate && storedEpoch && storedSig) {
-    if (verifyDateSignature(storedDate, storedEpoch, storedSig)) {
-      syncSecurityVaultToSqlite(storedDate, storedEpoch, storedSig).catch(() => {});
-      return storedDate;
-    }
+  // If already locked to Founder Master Signature
+  if (
+    storedDate === DEV_EXCLUSIVE_JOIN_DATE &&
+    storedEpoch === DEV_EXCLUSIVE_JOIN_EPOCH &&
+    storedSig === FOUNDER_MASTER_SIG
+  ) {
+    syncSecurityVaultToSqlite(storedDate, storedEpoch, storedSig).catch(() => {});
+    return storedDate;
   }
 
-  // 2. Dynamic initial install detection for new public users:
-  // Dynamically capture Date.now(), format with full Indonesian month name, sign with HMAC-SHA256, and lock.
-  const nowEpoch = Date.now();
-  const formattedDate = formatEpochToDateString(nowEpoch);
-  const sig = generateDateSignature(formattedDate, nowEpoch);
+  // Developer Master Build Seeding: Lock permanently to 19 November 2026 with Founder Master Key!
+  MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, DEV_EXCLUSIVE_JOIN_DATE);
+  MMKVService.setString('user_member_since_sig', FOUNDER_MASTER_SIG);
+  MMKVService.setString('user_member_since_epoch', String(DEV_EXCLUSIVE_JOIN_EPOCH));
+  syncSecurityVaultToSqlite(DEV_EXCLUSIVE_JOIN_DATE, DEV_EXCLUSIVE_JOIN_EPOCH, FOUNDER_MASTER_SIG).catch(() => {});
 
-  MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, formattedDate);
-  MMKVService.setString('user_member_since_sig', sig);
-  MMKVService.setString('user_member_since_epoch', String(nowEpoch));
-  syncSecurityVaultToSqlite(formattedDate, nowEpoch, sig).catch(() => {});
-
-  return formattedDate;
+  return DEV_EXCLUSIVE_JOIN_DATE;
 };
