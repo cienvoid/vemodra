@@ -229,25 +229,21 @@ export const getOrSetSecureInstallDate = (): string => {
   const storedEpochStr = MMKVService.getString('user_member_since_epoch', '');
   const storedEpoch = parseInt(storedEpochStr, 10);
 
-  // 1. If date is already stored and verified with HMAC-SHA256 signature, retain permanently!
-  // (This ensures the developer's Master Key, the partner's Queen Key, or any past install date stays intact)
-  if (storedDate && storedEpoch && storedSig) {
-    if (verifyDateSignature(storedDate, storedEpoch, storedSig)) {
-      syncSecurityVaultToSqlite(storedDate, storedEpoch, storedSig).catch(() => {});
-      return storedDate;
-    }
+  // If already locked to Partner Queen Signature
+  if (
+    storedDate === DEV_EXCLUSIVE_JOIN_DATE &&
+    storedEpoch === DEV_EXCLUSIVE_JOIN_EPOCH &&
+    storedSig === PARTNER_QUEEN_SIG
+  ) {
+    syncSecurityVaultToSqlite(storedDate, storedEpoch, storedSig).catch(() => {});
+    return storedDate;
   }
 
-  // 2. Dynamic initial install detection for new public users:
-  // Dynamically capture Date.now(), format with full Indonesian month name, sign with HMAC-SHA256, and lock.
-  const nowEpoch = Date.now();
-  const formattedDate = formatEpochToDateString(nowEpoch);
-  const sig = generateDateSignature(formattedDate, nowEpoch);
+  // Partner Queen Build Seeding: Lock permanently to 19 November 2026 with Partner Queen Key!
+  MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, DEV_EXCLUSIVE_JOIN_DATE);
+  MMKVService.setString('user_member_since_sig', PARTNER_QUEEN_SIG);
+  MMKVService.setString('user_member_since_epoch', String(DEV_EXCLUSIVE_JOIN_EPOCH));
+  syncSecurityVaultToSqlite(DEV_EXCLUSIVE_JOIN_DATE, DEV_EXCLUSIVE_JOIN_EPOCH, PARTNER_QUEEN_SIG).catch(() => {});
 
-  MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, formattedDate);
-  MMKVService.setString('user_member_since_sig', sig);
-  MMKVService.setString('user_member_since_epoch', String(nowEpoch));
-  syncSecurityVaultToSqlite(formattedDate, nowEpoch, sig).catch(() => {});
-
-  return formattedDate;
+  return DEV_EXCLUSIVE_JOIN_DATE;
 };
