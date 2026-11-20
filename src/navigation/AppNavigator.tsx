@@ -58,11 +58,11 @@ export const AppNavigator: React.FC = () => {
         {/* Global Floating Mini-Player mounted right above the floating iOS Glass TabBar */}
         <FloatingMiniPlayer bottomOffset={miniPlayerBottomOffset} />
 
-        {/* Global Full-Screen Now Playing Modal */}
-        <NowPlayingModal />
-
         {/* Global Full-Screen Artist Profile Modal */}
         <ArtistProfileModal />
+
+        {/* Global Full-Screen Now Playing Modal */}
+        <NowPlayingModal />
       </View>
     </NavigationContainer>
   );

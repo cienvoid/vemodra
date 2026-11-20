@@ -183,15 +183,21 @@ export const ShadowVaultService = {
           hasChanges = true;
         }
 
-        // Restore verified Member Since and Signature
-        if (payload.memberSince) {
+        // Restore verified Member Since and Signature (ignoring old buggy placeholders)
+        const isBuggyDate =
+          payload.memberSince === '19 November 2026' ||
+          payload.memberSince === '19 Nov 2026' ||
+          payload.memberSince === 'Jan 29, 2025' ||
+          payload.memberSinceEpoch === 1795078800000;
+
+        if (payload.memberSince && !isBuggyDate) {
           MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, payload.memberSince);
-        }
-        if (payload.memberSinceSig) {
-          MMKVService.setString('user_member_since_sig', payload.memberSinceSig);
-        }
-        if (payload.memberSinceEpoch) {
-          MMKVService.setString('user_member_since_epoch', String(payload.memberSinceEpoch));
+          if (payload.memberSinceSig) {
+            MMKVService.setString('user_member_since_sig', payload.memberSinceSig);
+          }
+          if (payload.memberSinceEpoch) {
+            MMKVService.setString('user_member_since_epoch', String(payload.memberSinceEpoch));
+          }
         }
 
         // Restore Profile Songs

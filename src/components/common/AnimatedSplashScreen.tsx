@@ -133,7 +133,7 @@ export const AnimatedSplashScreen: React.FC<AnimatedSplashScreenProps> = ({ onFi
           ]}
         >
           <Image
-            source={require('../../../assets/adaptive-icon.png')}
+            source={require('../../../assets/logo_transparent.png')}
             style={styles.logoImage}
             resizeMode="contain"
           />

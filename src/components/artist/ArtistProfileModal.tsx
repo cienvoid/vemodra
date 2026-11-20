@@ -32,6 +32,7 @@ import { Track } from '../../types/music';
 import { PALETTE, GRADIENTS } from '../../theme/colors';
 import { TrackListItem } from '../player/TrackListItem';
 import { TrackMenuModal } from '../player/TrackMenuModal';
+import { FloatingMiniPlayer } from '../player/FloatingMiniPlayer';
 import { PlayerManager } from '../../services/audio/playerManager';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -372,6 +373,9 @@ export const ArtistProfileModal: React.FC = () => {
             <Text style={styles.loadingText}>Tidak dapat menemukan profil artis</Text>
           </View>
         )}
+
+        {/* Floating Mini Player inside Artist Profile Modal so when user plays a song, the bottom music shape appears immediately */}
+        <FloatingMiniPlayer bottomOffset={Math.max(insets.bottom, 16)} />
 
         {/* Track Menu Modal for 3-dots action on any song (asOverlay prevents Android nested dialog touch blocking) */}
         <TrackMenuModal

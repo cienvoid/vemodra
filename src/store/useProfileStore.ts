@@ -106,7 +106,16 @@ export const initProfileStore = async () => {
       globalBannerColor = sqlProfile.bannerColor;
       globalBannerImageUri = sqlProfile.bannerImageUri || '';
       globalPhotoUri = sqlProfile.photoUri || '';
-      if (sqlProfile.memberSince) globalMemberSince = sqlProfile.memberSince;
+      if (
+        sqlProfile.memberSince &&
+        sqlProfile.memberSince !== '19 November 2026' &&
+        sqlProfile.memberSince !== '19 Nov 2026' &&
+        sqlProfile.memberSince !== 'Jan 29, 2025'
+      ) {
+        globalMemberSince = sqlProfile.memberSince;
+      } else {
+        globalMemberSince = getOrSetInstallDate();
+      }
       MMKVService.setString(StorageKeys.USER_DISPLAY_NAME, sqlProfile.displayName);
       MMKVService.setString(StorageKeys.USER_BIO, sqlProfile.bio);
       MMKVService.setString(StorageKeys.USER_BANNER_COLOR, sqlProfile.bannerColor);

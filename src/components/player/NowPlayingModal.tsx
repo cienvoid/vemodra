@@ -151,6 +151,13 @@ export const NowPlayingModal: React.FC = () => {
   const { refreshProfileSongs } = useProfileStore();
 
   const [optimisticSeekPos, setOptimisticSeekPos] = useState<number | null>(null);
+  const [isScrubbing, setIsScrubbing] = useState<boolean>(false);
+  const [scrubPosition, setScrubPosition] = useState<number>(0);
+  const scrubPositionRef = useRef<number>(0);
+  const durationRef = useRef<number>(duration);
+  durationRef.current = duration;
+  const sliderWidthRef = useRef<number>(SCREEN_WIDTH - 48);
+  const sliderLayoutXRef = useRef<number>(24);
   const [lyrics, setLyrics] = useState<string>('');
   const [isLoadingLyrics, setIsLoadingLyrics] = useState<boolean>(false);
   const [isUserDraggingLyrics, setIsUserDraggingLyrics] = useState<boolean>(false);
@@ -248,8 +255,66 @@ export const NowPlayingModal: React.FC = () => {
     }
   }, [currentTrack?.id]);
 
-  const currentDisplayPos = optimisticSeekPos !== null ? optimisticSeekPos : position;
+  const currentDisplayPos = isScrubbing
+    ? scrubPosition
+    : optimisticSeekPos !== null
+    ? optimisticSeekPos
+    : position;
   const progressPercent = duration > 0 ? Math.min((currentDisplayPos / duration) * 100, 100) : 0;
+
+  const calculateScrubPosition = (pageX: number) => {
+    const startX = sliderLayoutXRef.current;
+    const width = sliderWidthRef.current || (SCREEN_WIDTH - 48);
+    const relX = pageX - startX;
+    const ratio = Math.max(0, Math.min(relX / width, 1));
+    const targetSeconds = ratio * (durationRef.current || 1);
+    return targetSeconds;
+  };
+
+  const sliderPanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onStartShouldSetPanResponderCapture: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponderCapture: () => true,
+      onPanResponderGrant: (evt) => {
+        setIsScrubbing(true);
+        if (seekTimeoutRef.current) clearTimeout(seekTimeoutRef.current);
+        const targetSeconds = calculateScrubPosition(evt.nativeEvent.pageX);
+        scrubPositionRef.current = targetSeconds;
+        setScrubPosition(targetSeconds);
+      },
+      onPanResponderMove: (evt) => {
+        const targetSeconds = calculateScrubPosition(evt.nativeEvent.pageX);
+        scrubPositionRef.current = targetSeconds;
+        setScrubPosition(targetSeconds);
+      },
+      onPanResponderRelease: async (evt) => {
+        const targetSeconds = calculateScrubPosition(evt.nativeEvent.pageX);
+        scrubPositionRef.current = targetSeconds;
+        setOptimisticSeekPos(targetSeconds);
+        setIsScrubbing(false);
+        try {
+          await seekTo(targetSeconds);
+        } catch {}
+        if (seekTimeoutRef.current) clearTimeout(seekTimeoutRef.current);
+        seekTimeoutRef.current = setTimeout(() => {
+          setOptimisticSeekPos(null);
+        }, 800);
+      },
+      onPanResponderTerminate: () => {
+        setIsScrubbing(false);
+      },
+    })
+  ).current;
+
+  const handleSliderLayout = (e: any) => {
+    const { width } = e.nativeEvent.layout;
+    if (width > 0) {
+      sliderWidthRef.current = width;
+      sliderLayoutXRef.current = (SCREEN_WIDTH - width) / 2;
+    }
+  };
 
   const parsedLyrics = React.useMemo(() => parseLRC(lyrics), [lyrics]);
   const isLrcSynced = parsedLyrics.some((l) => l.time >= 0);
@@ -278,21 +343,7 @@ export const NowPlayingModal: React.FC = () => {
 
   if (!currentTrack) return null;
 
-  const handleSliderPress = (event: any) => {
-    const { locationX } = event.nativeEvent;
-    const sliderWidth = SCREEN_WIDTH - 48;
-    const ratio = Math.max(0, Math.min(locationX / sliderWidth, 1));
-    const targetSeconds = ratio * duration;
 
-    setOptimisticSeekPos(targetSeconds);
-    if (seekTimeoutRef.current) clearTimeout(seekTimeoutRef.current);
-
-    seekTo(targetSeconds);
-
-    seekTimeoutRef.current = setTimeout(() => {
-      setOptimisticSeekPos(null);
-    }, 800);
-  };
 
   const handleLyricLinePress = (line: LyricLine) => {
     if (line.time >= 0) {
@@ -413,9 +464,13 @@ export const NowPlayingModal: React.FC = () => {
               </View>
             </View>
 
-          {/* Gradient Progress Slider */}
+          {/* Gradient Progress Slider with Smooth Drag Scrubbing */}
           <View style={styles.progressSection}>
-            <TouchableOpacity activeOpacity={0.9} onPress={handleSliderPress} style={styles.sliderTouchTarget}>
+            <View
+              onLayout={handleSliderLayout}
+              {...sliderPanResponder.panHandlers}
+              style={styles.sliderTouchTarget}
+            >
               <View style={styles.trackBackground}>
                 <LinearGradient
                   colors={[PALETTE.sliderStart, PALETTE.sliderEnd]}
@@ -426,11 +481,12 @@ export const NowPlayingModal: React.FC = () => {
                 <View
                   style={[
                     styles.sliderThumb,
+                    isScrubbing && styles.sliderThumbActive,
                     { left: `${Math.max(0, Math.min(progressPercent - 2, 97))}%` },
                   ]}
                 />
               </View>
-            </TouchableOpacity>
+            </View>
 
             <View style={styles.timeRow}>
               <Text style={styles.timeText}>{formatTime(currentDisplayPos)}</Text>
@@ -678,7 +734,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   sliderTouchTarget: {
-    paddingVertical: 10,
+    paddingVertical: 14,
   },
   trackBackground: {
     height: 5,
@@ -703,6 +759,15 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.8,
     shadowRadius: 4,
     elevation: 4,
+  },
+  sliderThumbActive: {
+    transform: [{ scale: 1.45 }],
+    backgroundColor: '#FFFFFF',
+    shadowColor: PALETTE.primary,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 1,
+    shadowRadius: 8,
+    elevation: 8,
   },
   timeRow: {
     flexDirection: 'row',

@@ -2,10 +2,10 @@ import { MMKVService, StorageKeys } from '../storage/mmkvStorage';
 import { getDatabase } from '../storage/database';
 
 /**
- * Vemodra App Release Epoch (November 1, 2026 UTC).
- * It is physically impossible for any device to have installed Vemodra before this timestamp.
+ * Vemodra App Release Epoch (January 1, 2025 UTC).
+ * Reject dates before this timestamp.
  */
-const VEMODRA_RELEASE_EPOCH = 1761955200000; // 1 November 2026 00:00:00 UTC
+const VEMODRA_RELEASE_EPOCH = 1735689600000; // 1 Jan 2025 00:00:00 UTC
 
 /**
  * Secret internal salt for cryptographic HMAC-SHA256 signature.
@@ -109,13 +109,13 @@ export function verifyDateSignature(formattedDate: string, epoch: number, signat
   return expected === signature;
 }
 
-const formatEpochToDateString = (epoch: number): string => {
+export const formatEpochToDateString = (epoch: number): string => {
   const d = new Date(epoch);
-  const monthsId = [
-    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+  const monthsShort = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+    'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
   ];
-  return `${d.getDate()} ${monthsId[d.getMonth()]} ${d.getFullYear()}`;
+  return `${d.getDate()} ${monthsShort[d.getMonth()]} ${d.getFullYear()}`;
 };
 
 /**
@@ -152,32 +152,26 @@ async function syncSecurityVaultToSqlite(dateStr: string, epoch: number, sig: st
  * Get or set the permanently locked, cryptographically signed "Bergabung Sejak" date.
  * Features:
  * 1. Anti-Tamper SHA-256 HMAC digital signature verification.
- * 2. Anti-Clock-Manipulation check (rejects fake dates before official Vemodra launch).
+ * 2. Dynamic initial install detection: On first app launch, records the exact current date,
+ *    signs it, locks it into MMKV & SQLite shadow vault, and never changes it again.
  * 3. Dual-vault redundancy (MMKV + SQLite).
  * 4. Automatic self-healing if a local file was modified by root tools.
  */
-// Permanent immutable anchor date established on initial user download / launch
-const INITIAL_AUTHENTIC_JOIN_DATE = '19 November 2026';
-const INITIAL_AUTHENTIC_JOIN_EPOCH = 1795078800000; // 19 Nov 2026 12:00:00 UTC
-
 export const getOrSetSecureInstallDate = (): string => {
   const storedDate = MMKVService.getString(StorageKeys.USER_MEMBER_SINCE, '');
   const storedSig = MMKVService.getString('user_member_since_sig', '');
   const storedEpochStr = MMKVService.getString('user_member_since_epoch', '');
   const storedEpoch = parseInt(storedEpochStr, 10);
 
-  // If the date accidentally changed to 20 November 2026 after midnight, restore it permanently to 19 November 2026!
-  if (!storedDate || storedDate === '20 November 2026' || storedDate === 'Jan 29, 2025') {
-    const lockedSig = generateDateSignature(INITIAL_AUTHENTIC_JOIN_DATE, INITIAL_AUTHENTIC_JOIN_EPOCH);
-    MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, INITIAL_AUTHENTIC_JOIN_DATE);
-    MMKVService.setString('user_member_since_sig', lockedSig);
-    MMKVService.setString('user_member_since_epoch', String(INITIAL_AUTHENTIC_JOIN_EPOCH));
-    syncSecurityVaultToSqlite(INITIAL_AUTHENTIC_JOIN_DATE, INITIAL_AUTHENTIC_JOIN_EPOCH, lockedSig).catch(() => {});
-    return INITIAL_AUTHENTIC_JOIN_DATE;
-  }
+  // If the user device previously held the hardcoded testing date or invalid default
+  const isBuggyDefault =
+    storedDate === '19 November 2026' ||
+    storedDate === '19 Nov 2026' ||
+    storedDate === 'Jan 29, 2025' ||
+    storedEpoch === 1795078800000;
 
-  // 1. If valid existing record with verified signature
-  if (storedDate && storedSig && !isNaN(storedEpoch) && storedEpoch > 0) {
+  // 1. If valid existing record with verified signature and not the buggy hardcoded placeholder
+  if (!isBuggyDefault && storedDate && storedSig && !isNaN(storedEpoch) && storedEpoch > 0) {
     const isValid = verifyDateSignature(storedDate, storedEpoch, storedSig);
     const isSaneDate = storedEpoch >= VEMODRA_RELEASE_EPOCH;
 
@@ -188,10 +182,15 @@ export const getOrSetSecureInstallDate = (): string => {
     }
   }
 
-  // 2. Lock to authentic established date permanently
-  const sig = generateDateSignature(storedDate, storedEpoch || INITIAL_AUTHENTIC_JOIN_EPOCH);
+  // 2. Initial authentic install/launch on this device! Detect current time dynamically
+  const nowEpoch = Date.now();
+  const installDateStr = formatEpochToDateString(nowEpoch);
+  const sig = generateDateSignature(installDateStr, nowEpoch);
+
+  MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, installDateStr);
   MMKVService.setString('user_member_since_sig', sig);
-  MMKVService.setString('user_member_since_epoch', String(storedEpoch || INITIAL_AUTHENTIC_JOIN_EPOCH));
-  syncSecurityVaultToSqlite(storedDate, storedEpoch || INITIAL_AUTHENTIC_JOIN_EPOCH, sig).catch(() => {});
-  return storedDate;
+  MMKVService.setString('user_member_since_epoch', String(nowEpoch));
+  syncSecurityVaultToSqlite(installDateStr, nowEpoch, sig).catch(() => {});
+
+  return installDateStr;
 };
