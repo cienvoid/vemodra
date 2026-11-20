@@ -164,11 +164,6 @@ export const NowPlayingModal: React.FC = () => {
   const [isTrackMenuVisible, setIsTrackMenuVisible] = useState<boolean>(false);
   const [imageFailed, setImageFailed] = useState<boolean>(false);
 
-  useEffect(() => {
-    setImageFailed(false);
-    setOptimisticSeekPos(null);
-  }, [currentTrack?.id]);
-
   const resolvedNowPlayingArtwork = React.useMemo(() => {
     if (!imageFailed && currentTrack?.artwork && !currentTrack.artwork.includes('photo-1511671782779-c97d3d27a1d4')) {
       return currentTrack.artwork;
@@ -184,55 +179,13 @@ export const NowPlayingModal: React.FC = () => {
   const seekTimeoutRef = useRef<any>(null);
   const lyricsScrollRef = useRef<any>(null);
   const dragTimerRef = useRef<any>(null);
-  const panY = useRef(new Animated.Value(0)).current;
+  const lineOffsetsRef = useRef<Record<number, number>>({});
 
   useEffect(() => {
-    if (isNowPlayingModalVisible) {
-      panY.setValue(0);
-    }
-  }, [isNowPlayingModalVisible]);
-
-  // Seamless swipe-down gesture without stealing button taps
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onStartShouldSetPanResponderCapture: () => false,
-      onMoveShouldSetPanResponder: (_, gestureState) => {
-        return gestureState.dy > 12 && Math.abs(gestureState.dy) > Math.abs(gestureState.dx) * 1.5;
-      },
-      onMoveShouldSetPanResponderCapture: () => false,
-      onPanResponderMove: (_, gestureState) => {
-        if (gestureState.dy > 0) {
-          panY.setValue(gestureState.dy);
-        }
-      },
-      onPanResponderRelease: (_, gestureState) => {
-        // Dismiss if dragged down past 80px or fast downward swipe
-        if (gestureState.dy > 80 || gestureState.vy > 0.45) {
-          Animated.timing(panY, {
-            toValue: SCREEN_HEIGHT,
-            duration: 180,
-            useNativeDriver: true,
-          }).start(() => {
-            closeNowPlaying();
-            panY.setValue(0);
-          });
-        } else {
-          Animated.spring(panY, {
-            toValue: 0,
-            useNativeDriver: true,
-            bounciness: 4,
-          }).start();
-        }
-      },
-      onPanResponderTerminate: () => {
-        Animated.spring(panY, {
-          toValue: 0,
-          useNativeDriver: true,
-        }).start();
-      },
-    })
-  ).current;
+    setImageFailed(false);
+    setOptimisticSeekPos(null);
+    lineOffsetsRef.current = {};
+  }, [currentTrack?.id]);
 
   useEffect(() => {
     return () => {
@@ -334,16 +287,31 @@ export const NowPlayingModal: React.FC = () => {
 
   // Smooth auto-scroll lyrics so active line stays centered in the compact card
   useEffect(() => {
-    if (activeLineIndex >= 0 && !isUserDraggingLyrics && lyricsScrollRef.current) {
-      // 46px per line, card height 280px -> target center offset is (index * 46 - 110)
-      const targetY = Math.max(0, activeLineIndex * 46 - 110);
+    if (activeLineIndex >= 0 && lyricsScrollRef.current) {
+      if (isUserDraggingLyrics) return;
+      const measuredY = lineOffsetsRef.current[activeLineIndex];
+      const targetY = measuredY !== undefined
+        ? Math.max(0, measuredY - 60)
+        : Math.max(0, activeLineIndex * 46 - 60);
       lyricsScrollRef.current.scrollTo({ y: targetY, animated: true });
     }
   }, [activeLineIndex, isUserDraggingLyrics]);
 
+  // When modal opens or lyrics freshly loaded, immediately scroll to active line
+  useEffect(() => {
+    if (isNowPlayingModalVisible && activeLineIndex >= 0 && lyricsScrollRef.current) {
+      const timer = setTimeout(() => {
+        const measuredY = lineOffsetsRef.current[activeLineIndex];
+        const targetY = measuredY !== undefined
+          ? Math.max(0, measuredY - 60)
+          : Math.max(0, activeLineIndex * 46 - 60);
+        lyricsScrollRef.current?.scrollTo({ y: targetY, animated: false });
+      }, 250);
+      return () => clearTimeout(timer);
+    }
+  }, [isNowPlayingModalVisible, parsedLyrics.length]);
+
   if (!currentTrack) return null;
-
-
 
   const handleLyricLinePress = (line: LyricLine) => {
     if (line.time >= 0) {
@@ -359,14 +327,17 @@ export const NowPlayingModal: React.FC = () => {
   const handleLyricsScrollBegin = () => {
     setIsUserDraggingLyrics(true);
     if (dragTimerRef.current) clearTimeout(dragTimerRef.current);
+    // Automatic timeout guarantee so dragging never gets permanently stuck
+    dragTimerRef.current = setTimeout(() => {
+      setIsUserDraggingLyrics(false);
+    }, 2000);
   };
 
   const handleLyricsScrollEnd = () => {
-    // Resume auto-scroll tracking after 2.5 seconds of user inactivity
     if (dragTimerRef.current) clearTimeout(dragTimerRef.current);
     dragTimerRef.current = setTimeout(() => {
       setIsUserDraggingLyrics(false);
-    }, 2500);
+    }, 1200);
   };
 
   if (!isNowPlayingModalVisible) return null;
@@ -379,15 +350,7 @@ export const NowPlayingModal: React.FC = () => {
       statusBarTranslucent={true}
       onRequestClose={closeNowPlaying}
     >
-      <Animated.View
-        style={[
-          styles.modalRoot,
-          {
-            transform: [{ translateY: panY }],
-          },
-        ]}
-        {...panResponder.panHandlers}
-      >
+      <View style={styles.modalRoot}>
         <LinearGradient
           colors={GRADIENTS.velvetAura.colors as any}
           locations={GRADIENTS.velvetAura.locations as any}
@@ -569,6 +532,9 @@ export const NowPlayingModal: React.FC = () => {
                         <TouchableOpacity
                           key={`${line.id}_${idx}`}
                           activeOpacity={0.7}
+                          onLayout={(e) => {
+                            lineOffsetsRef.current[idx] = e.nativeEvent.layout.y;
+                          }}
                           onPress={() => handleLyricLinePress(line)}
                           style={[
                             styles.lyricLineButton,
@@ -617,7 +583,7 @@ export const NowPlayingModal: React.FC = () => {
           </View>
         </View>
       </LinearGradient>
-      </Animated.View>
+      </View>
 
       {/* 3-Dots Smooth Bottom Sheet Modal (asOverlay prevents Android nested dialog touch blocking) */}
       {currentTrack && (

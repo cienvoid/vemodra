@@ -2,6 +2,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { MMKVService, StorageKeys } from './mmkvStorage';
 import { DatabaseService, MAX_PROFILE_SONGS } from './database';
 import { Track } from '../../types/music';
+import { normalizeToFullDate } from '../security/securityService';
 
 export interface VemodraProfileVaultSnapshot {
   version: 2;
@@ -191,7 +192,8 @@ export const ShadowVaultService = {
           payload.memberSinceEpoch === 1795078800000;
 
         if (payload.memberSince && !isBuggyDate) {
-          MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, payload.memberSince);
+          const fullDate = normalizeToFullDate(payload.memberSince);
+          MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, fullDate);
           if (payload.memberSinceSig) {
             MMKVService.setString('user_member_since_sig', payload.memberSinceSig);
           }

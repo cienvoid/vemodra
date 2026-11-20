@@ -1019,7 +1019,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
             <GlassCard style={styles.modalContent}>
               <View style={styles.modalHeader}>
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Radio size={20} color="#10B981" style={{ marginRight: 8 }} />
+                  <SpotifyLogo size={22} color="#1DB954" style={{ marginRight: 8 }} />
                   <Text style={styles.modalTitle}>Impor dari Spotify</Text>
                 </View>
                 {!isImportingSpotify && (
@@ -1030,7 +1030,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
               </View>
 
               <Text style={styles.spotifyModalSub}>
-                Buka Spotify → Bagikan Playlist → Salin Tautan (Copy Link), lalu tempel tautan playlist di bawah ini:
+                Silahkan salin link playlist Anda pada aplikasi Spotify
               </Text>
 
               <TextInput

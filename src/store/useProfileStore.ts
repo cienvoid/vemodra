@@ -3,7 +3,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { MMKVService, StorageKeys, initStorageAsync } from '../services/storage/mmkvStorage';
 import { DatabaseService } from '../services/storage/database';
-import { getOrSetSecureInstallDate } from '../services/security/securityService';
+import { getOrSetSecureInstallDate, normalizeToFullDate } from '../services/security/securityService';
 import { ShadowVaultService } from '../services/storage/shadowVaultService';
 import { PlayerStats, Track } from '../types/music';
 
@@ -112,7 +112,7 @@ export const initProfileStore = async () => {
         sqlProfile.memberSince !== '19 Nov 2026' &&
         sqlProfile.memberSince !== 'Jan 29, 2025'
       ) {
-        globalMemberSince = sqlProfile.memberSince;
+        globalMemberSince = normalizeToFullDate(sqlProfile.memberSince);
       } else {
         globalMemberSince = getOrSetInstallDate();
       }

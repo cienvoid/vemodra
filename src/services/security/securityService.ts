@@ -52,7 +52,7 @@ export function sha256(ascii: string): string {
   words[words[lengthProperty]] = (asciiBitLength / maxWord) | 0;
   words[words[lengthProperty]] = asciiBitLength | 0;
 
-  for (j = 0; j < words[lengthProperty]; ) {
+  for (j = 0; j < words[lengthProperty];) {
     const w = words.slice(j, (j += 16));
     const oldHash = hash.slice(0, 8);
     for (i = 0; i < 64; i++) {
@@ -109,13 +109,37 @@ export function verifyDateSignature(formattedDate: string, epoch: number, signat
   return expected === signature;
 }
 
+const shortToFullMonth: Record<string, string> = {
+  Jan: 'Januari',
+  Feb: 'Februari',
+  Mar: 'Maret',
+  Apr: 'April',
+  Mei: 'Mei',
+  Jun: 'Juni',
+  Jul: 'Juli',
+  Agu: 'Agustus',
+  Sep: 'September',
+  Okt: 'Oktober',
+  Nov: 'November',
+  Des: 'Desember',
+};
+
+export const normalizeToFullDate = (dateStr: string): string => {
+  if (!dateStr) return '';
+  const parts = dateStr.trim().split(' ');
+  if (parts.length === 3 && shortToFullMonth[parts[1]]) {
+    return `${parts[0]} ${shortToFullMonth[parts[1]]} ${parts[2]}`;
+  }
+  return dateStr;
+};
+
 export const formatEpochToDateString = (epoch: number): string => {
   const d = new Date(epoch);
-  const monthsShort = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-    'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+  const monthsFull = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
   ];
-  return `${d.getDate()} ${monthsShort[d.getMonth()]} ${d.getFullYear()}`;
+  return `${d.getDate()} ${monthsFull[d.getMonth()]} ${d.getFullYear()}`;
 };
 
 /**
@@ -172,13 +196,21 @@ export const getOrSetSecureInstallDate = (): string => {
 
   // 1. If valid existing record with verified signature and not the buggy hardcoded placeholder
   if (!isBuggyDefault && storedDate && storedSig && !isNaN(storedEpoch) && storedEpoch > 0) {
-    const isValid = verifyDateSignature(storedDate, storedEpoch, storedSig);
+    const fullDate = normalizeToFullDate(storedDate);
+    const fullSig = generateDateSignature(fullDate, storedEpoch);
+    const isValid =
+      verifyDateSignature(storedDate, storedEpoch, storedSig) ||
+      verifyDateSignature(fullDate, storedEpoch, storedSig);
     const isSaneDate = storedEpoch >= VEMODRA_RELEASE_EPOCH;
 
     if (isValid && isSaneDate) {
+      if (storedDate !== fullDate || storedSig !== fullSig) {
+        MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, fullDate);
+        MMKVService.setString('user_member_since_sig', fullSig);
+      }
       // Background sync to SQLite secondary vault
-      syncSecurityVaultToSqlite(storedDate, storedEpoch, storedSig).catch(() => {});
-      return storedDate;
+      syncSecurityVaultToSqlite(fullDate, storedEpoch, fullSig).catch(() => { });
+      return fullDate;
     }
   }
 
@@ -190,7 +222,7 @@ export const getOrSetSecureInstallDate = (): string => {
   MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, installDateStr);
   MMKVService.setString('user_member_since_sig', sig);
   MMKVService.setString('user_member_since_epoch', String(nowEpoch));
-  syncSecurityVaultToSqlite(installDateStr, nowEpoch, sig).catch(() => {});
+  syncSecurityVaultToSqlite(installDateStr, nowEpoch, sig).catch(() => { });
 
   return installDateStr;
 };

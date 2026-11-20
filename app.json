@@ -78,7 +78,8 @@
             "usesCleartextTraffic": true
           }
         }
-      ]
+      ],
+      "./plugins/withTaskCleanup"
     ],
     "extra": {
       "eas": {

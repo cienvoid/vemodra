@@ -248,10 +248,6 @@ export const IOSGlassTabBar: React.FC<BottomTabBarProps> = ({
                 >
                   {label}
                 </Text>
-
-                {isSelected && (
-                  <View style={styles.activeDot} />
-                )}
               </View>
             );
           })}
