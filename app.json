@@ -28,10 +28,11 @@
     },
     "android": {
       "allowBackup": true,
+      "usesCleartextTraffic": true,
       "backgroundColor": "#000000",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#000000"
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#09080D"
       },
       "package": "com.vemodra.music",
       "permissions": [
@@ -68,6 +69,14 @@
         "expo-image-picker",
         {
           "photosPermission": "Vemodra membutuhkan akses foto untuk memperbarui foto profil lokal Anda."
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
         }
       ]
     ],

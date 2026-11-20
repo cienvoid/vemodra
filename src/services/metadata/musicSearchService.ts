@@ -1,5 +1,6 @@
 import Constants from 'expo-constants';
 import { Track } from '../../types/music';
+import { MMKVService } from '../storage/mmkvStorage';
 
 export interface AlbumItem {
   id: string;
@@ -26,6 +27,10 @@ export interface SearchResult {
  * Dynamically resolves the development host IP from Expo Go.
  */
 const getBaseApiUrl = () => {
+  try {
+    const custom = MMKVService.getString('CUSTOM_SERVER_URL');
+    if (custom && custom.trim().length > 0) return custom.trim();
+  } catch {}
   const host =
     Constants.expoConfig?.hostUri?.split(':')[0] ||
     Constants.expoGoConfig?.debuggerHost?.split(':')[0] ||
