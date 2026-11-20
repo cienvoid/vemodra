@@ -181,9 +181,21 @@ async function syncSecurityVaultToSqlite(dateStr: string, epoch: number, sig: st
  * 3. Dual-vault redundancy (MMKV + SQLite).
  * 4. Automatic self-healing if a local file was modified by root tools.
  */
-// Developer Master Anchor Date: 19 November 2026 (Full month name, immutable)
-const DEV_EXCLUSIVE_JOIN_DATE = '19 November 2026';
-const DEV_EXCLUSIVE_JOIN_EPOCH = 1795078800000; // 19 Nov 2026 12:00:00 UTC
+/**
+ * Checks if the current app instance belongs to the verified Developer / Founder.
+ * Verifies exact date '19 November 2026', exact epoch, and cryptographic HMAC-SHA256 signature.
+ */
+export const isDevFounder = (): boolean => {
+  const storedDate = MMKVService.getString(StorageKeys.USER_MEMBER_SINCE, '');
+  const storedSig = MMKVService.getString('user_member_since_sig', '');
+  const storedEpochStr = MMKVService.getString('user_member_since_epoch', '');
+  const storedEpoch = parseInt(storedEpochStr, 10);
+  return (
+    storedDate === '19 November 2026' &&
+    storedEpoch === 1795078800000 &&
+    verifyDateSignature(storedDate, storedEpoch, storedSig)
+  );
+};
 
 export const getOrSetSecureInstallDate = (): string => {
   const storedDate = MMKVService.getString(StorageKeys.USER_MEMBER_SINCE, '');
@@ -191,20 +203,25 @@ export const getOrSetSecureInstallDate = (): string => {
   const storedEpochStr = MMKVService.getString('user_member_since_epoch', '');
   const storedEpoch = parseInt(storedEpochStr, 10);
 
-  // If already locked to 19 November 2026 with valid verified signature
-  if (storedDate === DEV_EXCLUSIVE_JOIN_DATE && storedSig && storedEpoch === DEV_EXCLUSIVE_JOIN_EPOCH) {
+  // 1. If date is already stored and verified with HMAC-SHA256 signature, retain permanently!
+  // (This ensures the developer's seeded 19 November 2026 or any user's past install date stays intact)
+  if (storedDate && storedEpoch && storedSig) {
     if (verifyDateSignature(storedDate, storedEpoch, storedSig)) {
       syncSecurityVaultToSqlite(storedDate, storedEpoch, storedSig).catch(() => {});
       return storedDate;
     }
   }
 
-  // Developer Build Seeding: Lock permanently to 19 November 2026 with HMAC-SHA256 signature!
-  const sig = generateDateSignature(DEV_EXCLUSIVE_JOIN_DATE, DEV_EXCLUSIVE_JOIN_EPOCH);
-  MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, DEV_EXCLUSIVE_JOIN_DATE);
-  MMKVService.setString('user_member_since_sig', sig);
-  MMKVService.setString('user_member_since_epoch', String(DEV_EXCLUSIVE_JOIN_EPOCH));
-  syncSecurityVaultToSqlite(DEV_EXCLUSIVE_JOIN_DATE, DEV_EXCLUSIVE_JOIN_EPOCH, sig).catch(() => {});
+  // 2. Dynamic initial install detection for new public users:
+  // Dynamically capture Date.now(), format with full Indonesian month name, sign with HMAC-SHA256, and lock.
+  const nowEpoch = Date.now();
+  const formattedDate = formatEpochToDateString(nowEpoch);
+  const sig = generateDateSignature(formattedDate, nowEpoch);
 
-  return DEV_EXCLUSIVE_JOIN_DATE;
+  MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, formattedDate);
+  MMKVService.setString('user_member_since_sig', sig);
+  MMKVService.setString('user_member_since_epoch', String(nowEpoch));
+  syncSecurityVaultToSqlite(formattedDate, nowEpoch, sig).catch(() => {});
+
+  return formattedDate;
 };

@@ -108,8 +108,6 @@ export const initProfileStore = async () => {
       globalPhotoUri = sqlProfile.photoUri || '';
       if (
         sqlProfile.memberSince &&
-        sqlProfile.memberSince !== '19 November 2026' &&
-        sqlProfile.memberSince !== '19 Nov 2026' &&
         sqlProfile.memberSince !== 'Jan 29, 2025'
       ) {
         globalMemberSince = normalizeToFullDate(sqlProfile.memberSince);

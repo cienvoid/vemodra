@@ -40,6 +40,7 @@ import { useProfileStore } from '../store/useProfileStore';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { PlayerManager } from '../services/audio/playerManager';
 import { DatabaseService } from '../services/storage/database';
+import { isDevFounder } from '../services/security/securityService';
 import { TrackMenuModal } from '../components/player/TrackMenuModal';
 import { Track } from '../types/music';
 import { PALETTE } from '../theme/colors';
@@ -273,13 +274,15 @@ export const ProfileScreen: React.FC = () => {
           </View>
         </View>
 
-        {/* 3. User Identity (Username with Gold Crown Badge & Bio below it) */}
+        {/* 3. User Identity (Username with Gold Crown Badge for verified Founder & Bio below it) */}
         <View style={styles.profileInfoSection}>
           <View style={styles.nameRow}>
             <Text style={styles.displayName}>{displayName}</Text>
-            <View style={styles.crownBadgeContainer}>
-              <Crown size={18} color="#FFD700" fill="#FFD700" />
-            </View>
+            {isDevFounder() && (
+              <View style={styles.crownBadgeContainer}>
+                <Crown size={18} color="#FFD700" fill="#FFD700" />
+              </View>
+            )}
           </View>
 
           {/* Bio text directly below username (only rendered if bio exists) */}
