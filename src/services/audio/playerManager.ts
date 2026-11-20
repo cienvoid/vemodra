@@ -2,27 +2,6 @@ import { Track } from '../../types/music';
 import { MMKVService, StorageKeys } from '../storage/mmkvStorage';
 import { DatabaseService } from '../storage/database';
 
-let TrackPlayer: any = null;
-let Capability: any = null;
-let AppKilledPlaybackBehavior: any = null;
-let RNTPRepeatMode: any = null;
-
-let isNativeTrackPlayerAvailable = false;
-
-// Check if running in a standalone development build with native TrackPlayer linked
-try {
-  const RNTP = require('react-native-track-player');
-  if (RNTP && (RNTP.default || RNTP).setupPlayer) {
-    TrackPlayer = RNTP.default || RNTP;
-    Capability = RNTP.Capability;
-    AppKilledPlaybackBehavior = RNTP.AppKilledPlaybackBehavior;
-    RNTPRepeatMode = RNTP.RepeatMode;
-    isNativeTrackPlayerAvailable = true;
-  }
-} catch {
-  isNativeTrackPlayerAvailable = false;
-}
-
 // Dynamically resolve modern Expo Audio (Expo SDK 58+)
 let ExpoAudioModule: any = null;
 try {
@@ -39,7 +18,7 @@ let lastTrackFinishedTimestamp = 0;
 let currentPlayRequestId = 0;
 
 export const PlayerManager = {
-  isUsingExpoGo: !isNativeTrackPlayerAvailable,
+  isUsingExpoGo: false,
 
   setOnStatusUpdate(cb: (status: { isPlaying: boolean; position: number; duration: number }) => void) {
     onStatusUpdateCallback = cb;
@@ -51,31 +30,6 @@ export const PlayerManager = {
 
   async initialize(): Promise<void> {
     if (isPlayerInitialized) return;
-
-    if (isNativeTrackPlayerAvailable && TrackPlayer) {
-      try {
-        await TrackPlayer.setupPlayer({ autoHandleInterruptions: true });
-        if (Capability) {
-          await TrackPlayer.updateOptions({
-            android: {
-              appKilledPlaybackBehavior: AppKilledPlaybackBehavior?.StopPlaybackAndRemoveNotification,
-              alwaysPauseOnInterruption: true,
-            },
-            capabilities: [
-              Capability.Play,
-              Capability.Pause,
-              Capability.SkipToNext,
-              Capability.SkipToPrevious,
-              Capability.SeekTo,
-            ],
-          });
-        }
-        isPlayerInitialized = true;
-        return;
-      } catch {
-        isNativeTrackPlayerAvailable = false;
-      }
-    }
 
     if (ExpoAudioModule?.setAudioModeAsync) {
       try {
@@ -103,8 +57,7 @@ export const PlayerManager = {
     const requestId = ++currentPlayRequestId;
 
     // 1. IMMEDIATELY pause and silence any previously playing audio!
-    // Ensures the old song (e.g. "I Wanna Be Yours") stops instantly
-    // the exact millisecond the user taps a new song (e.g. "Mangu").
+    // Ensures the old song stops instantly the exact millisecond the user taps a new song.
     if (expoAudioPlayerInstance) {
       try {
         if (typeof expoAudioPlayerInstance.clearLockScreenControls === 'function') {
@@ -116,11 +69,6 @@ export const PlayerManager = {
         }
       } catch {}
       expoAudioPlayerInstance = null;
-    }
-    if (isNativeTrackPlayerAvailable && TrackPlayer) {
-      try {
-        TrackPlayer.reset().catch(() => {});
-      } catch {}
     }
 
     await this.initialize();
@@ -164,33 +112,7 @@ export const PlayerManager = {
       }
     }
 
-    // 1. Native TrackPlayer for Standalone / APK builds
-    if (isNativeTrackPlayerAvailable && TrackPlayer) {
-      if (requestId !== currentPlayRequestId) return;
-      try {
-        await TrackPlayer.reset();
-        await TrackPlayer.add({
-          id: track.id,
-          url: finalPlayUrl,
-          title: track.title,
-          artist: `${track.artist} • Vemodra`,
-          artwork: track.artwork || 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&q=80',
-          duration: track.duration,
-        });
-        if (requestId !== currentPlayRequestId) {
-          await TrackPlayer.reset().catch(() => {});
-          return;
-        }
-        await TrackPlayer.play();
-        MMKVService.setObject(StorageKeys.LAST_PLAYED_TRACK, track);
-        DatabaseService.recordHistory(track).catch(() => {});
-        return;
-      } catch {
-        isNativeTrackPlayerAvailable = false;
-      }
-    }
-
-    // 2. Modern Expo Audio (for Expo Go SDK 58+)
+    // Modern Expo Audio (Universal: works on both standalone APK & dev environments)
     if (ExpoAudioModule?.createAudioPlayer) {
       if (requestId !== currentPlayRequestId) return;
       try {
@@ -204,8 +126,8 @@ export const PlayerManager = {
         }
         player.play();
 
-        // Android & iOS Lockscreen Media Notification (Runs in standalone / custom dev builds, bypassed in Expo Go to avoid service binding red error)
-        if (!PlayerManager.isUsingExpoGo && typeof player.setActiveForLockScreen === 'function') {
+        // Android & iOS Lockscreen Media Notification
+        if (typeof player.setActiveForLockScreen === 'function') {
           try {
             player.setActiveForLockScreen(
               true,
@@ -266,16 +188,6 @@ export const PlayerManager = {
   },
 
   async togglePlayPause(isPlaying: boolean): Promise<void> {
-    if (isNativeTrackPlayerAvailable && TrackPlayer) {
-      try {
-        if (isPlaying) await TrackPlayer.pause();
-        else await TrackPlayer.play();
-        return;
-      } catch {
-        isNativeTrackPlayerAvailable = false;
-      }
-    }
-
     if (expoAudioPlayerInstance) {
       try {
         if (isPlaying) {
@@ -288,31 +200,14 @@ export const PlayerManager = {
   },
 
   async skipToNext(): Promise<void> {
-    if (isNativeTrackPlayerAvailable && TrackPlayer) {
-      try {
-        await TrackPlayer.skipToNext();
-      } catch {}
-    }
+    // Handled by caller via queue advance
   },
 
   async skipToPrevious(): Promise<void> {
-    if (isNativeTrackPlayerAvailable && TrackPlayer) {
-      try {
-        await TrackPlayer.skipToPrevious();
-      } catch {}
-    }
+    // Handled by caller via queue rewind
   },
 
   async seekTo(position: number): Promise<void> {
-    if (isNativeTrackPlayerAvailable && TrackPlayer) {
-      try {
-        await TrackPlayer.seekTo(position);
-        return;
-      } catch {
-        isNativeTrackPlayerAvailable = false;
-      }
-    }
-
     if (expoAudioPlayerInstance) {
       try {
         if (typeof expoAudioPlayerInstance.seekTo === 'function') {
@@ -323,15 +218,6 @@ export const PlayerManager = {
   },
 
   async setRepeatMode(mode: 'off' | 'track' | 'queue'): Promise<void> {
-    if (isNativeTrackPlayerAvailable && TrackPlayer && RNTPRepeatMode) {
-      try {
-        let rntpMode = RNTPRepeatMode.Off;
-        if (mode === 'track') rntpMode = RNTPRepeatMode.Track;
-        if (mode === 'queue') rntpMode = RNTPRepeatMode.Queue;
-        await TrackPlayer.setRepeatMode(rntpMode);
-      } catch {}
-    }
-
     if (expoAudioPlayerInstance) {
       try {
         if (typeof expoAudioPlayerInstance.setLooping === 'function') {
@@ -343,12 +229,6 @@ export const PlayerManager = {
   },
 
   async stop(): Promise<void> {
-    if (isNativeTrackPlayerAvailable && TrackPlayer) {
-      try {
-        await TrackPlayer.reset();
-      } catch {}
-    }
-
     if (expoAudioPlayerInstance) {
       try {
         if (typeof expoAudioPlayerInstance.clearLockScreenControls === 'function') {
