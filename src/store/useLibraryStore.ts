@@ -44,16 +44,15 @@ export const useLibraryStore = (): LibraryStoreState => {
     globalIsLoading = true;
     notify();
     try {
-      const [pls, liked, history, offline] = await Promise.all([
+      const [pls, liked, history] = await Promise.all([
         DatabaseService.getPlaylists(),
         DatabaseService.getLikedSongs(),
         DatabaseService.getPlaybackHistory(20),
-        DatabaseService.getOfflineSongs(),
       ]);
       globalPlaylists = pls;
       globalLikedSongs = liked;
       globalHistoryTracks = history;
-      globalOfflineSongs = offline;
+      globalOfflineSongs = [];
     } catch (err) {
       console.warn('Error refreshing library:', err);
     } finally {

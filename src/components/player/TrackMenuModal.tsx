@@ -11,8 +11,7 @@ import {
   TextInput,
   Alert,
 } from 'react-native';
-import * as FileSystem from 'expo-file-system/legacy';
-import { Heart, Plus, ListMusic, X, Check, FolderPlus, ArrowDownToLine, Download, UserCheck, ChevronLeft, AlertCircle } from 'lucide-react-native';
+import { Heart, Plus, ListMusic, X, Check, FolderPlus, UserCheck, ChevronLeft, AlertCircle } from 'lucide-react-native';
 import { Track, Playlist } from '../../types/music';
 import { DatabaseService } from '../../services/storage/database';
 import { PALETTE } from '../../theme/colors';
@@ -34,7 +33,6 @@ export const TrackMenuModal: React.FC<TrackMenuModalProps> = ({
   asOverlay = false,
 }) => {
   const [isLiked, setIsLiked] = useState(false);
-  const [isOffline, setIsOffline] = useState(false);
   const [isInProfile, setIsInProfile] = useState(false);
   const [showPlaylistPicker, setShowPlaylistPicker] = useState(false);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
@@ -49,7 +47,6 @@ export const TrackMenuModal: React.FC<TrackMenuModalProps> = ({
   useEffect(() => {
     if (track && visible) {
       DatabaseService.isSongLiked(track.id).then(setIsLiked);
-      DatabaseService.isSongOffline(track.id).then(setIsOffline);
       DatabaseService.isSongInProfile(track.id, track.title, track.artist).then(setIsInProfile);
       DatabaseService.getPlaylists().then(setPlaylists);
       setShowPlaylistPicker(false);
@@ -89,62 +86,6 @@ export const TrackMenuModal: React.FC<TrackMenuModalProps> = ({
         setIsActionPending(false);
         onClose();
       }, 750);
-    }
-  };
-
-  const handleToggleOffline = async () => {
-    if (isActionPending) return;
-    setIsActionPending(true);
-
-    const nextState = !isOffline;
-
-    try {
-      if (nextState) {
-        setStatusMessage('Mengunduh lagu ke penyimpanan... ⏳');
-        setIsOffline(true);
-
-        // 1. Resolve direct audio stream if needed
-        let downloadSourceUrl = track.url;
-        if ((track.id.startsWith('yt_') || track.id.startsWith('sp_')) && track.url.includes('/api/stream')) {
-          try {
-            const resolveEndpoint = track.url.replace('/api/stream', '/api/resolve');
-            const resolveRes = await fetch(resolveEndpoint, { headers: { Accept: 'application/json' } });
-            if (resolveRes.ok) {
-              const resolveData = await resolveRes.json();
-              if (resolveData.streamUrl) {
-                downloadSourceUrl = resolveData.streamUrl;
-              }
-            }
-          } catch (e) {
-            console.warn('[TrackMenuModal] Direct resolve before download error:', e);
-          }
-        }
-
-        // 2. Download file to device document directory
-        const safeId = track.id.replace(/[^a-zA-Z0-9_-]/g, '_');
-        const targetLocalUri = `${FileSystem.documentDirectory}vemodra_offline_${safeId}.mp3`;
-
-        const downloadResult = await FileSystem.downloadAsync(downloadSourceUrl, targetLocalUri);
-        const savedUri = downloadResult?.uri || targetLocalUri;
-
-        // 3. Register in SQLite database with file:// local URI
-        await DatabaseService.addOfflineSong(track, savedUri);
-        setStatusMessage('Tersimpan offline di HP! 📥');
-      } else {
-        setIsOffline(false);
-        setStatusMessage('Dihapus dari Lagu Offline');
-        await DatabaseService.removeOfflineSong(track.id);
-      }
-      await refreshLibrary();
-    } catch (err) {
-      console.warn('handleToggleOffline error:', err);
-      setIsOffline(!nextState);
-      setStatusMessage('Gagal mengunduh lagu offline');
-    } finally {
-      setTimeout(() => {
-        setIsActionPending(false);
-        onClose();
-      }, 850);
     }
   };
 
@@ -345,35 +286,7 @@ export const TrackMenuModal: React.FC<TrackMenuModalProps> = ({
                 </View>
               </TouchableOpacity>
 
-              {/* Option 3: Simpan Offline */}
-              <TouchableOpacity
-                style={styles.menuItem}
-                onPress={handleToggleOffline}
-              >
-                <View
-                  style={[
-                    styles.iconBox,
-                    isOffline && { backgroundColor: 'rgba(56, 189, 248, 0.2)' },
-                  ]}
-                >
-                  <ArrowDownToLine
-                    size={22}
-                    color={isOffline ? '#38BDF8' : PALETTE.softHighlight}
-                  />
-                </View>
-                <View style={styles.menuItemTextCol}>
-                  <Text style={styles.menuItemTitle}>
-                    {isOffline ? 'Tersimpan Offline' : 'Simpan Offline'}
-                  </Text>
-                  <Text style={styles.menuItemSubtitle}>
-                    {isOffline
-                      ? 'Lagu sudah tersimpan di penyimpanan perangkat'
-                      : 'Dengarkan lagu kapan saja tanpa kuota internet'}
-                  </Text>
-                </View>
-              </TouchableOpacity>
-
-              {/* Option 4: Tampilkan di Profil */}
+              {/* Option 3: Tampilkan di Profil */}
               <TouchableOpacity
                 style={styles.menuItem}
                 onPress={handleToggleProfileSong}

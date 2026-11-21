@@ -25,7 +25,6 @@ import {
   ChevronLeft,
   Music,
   ExternalLink,
-  ArrowDownToLine,
   Camera,
   ImagePlus,
   Pencil,
@@ -68,9 +67,8 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
   const [isImportingSpotify, setIsImportingSpotify] = useState(false);
   const [importStatusText, setImportStatusText] = useState('');
 
-  // Navigation inside library: viewing liked songs, offline songs, or a selected playlist
+  // Navigation inside library: viewing liked songs or a selected playlist
   const [viewingLiked, setViewingLiked] = useState(false);
-  const [viewingOffline, setViewingOffline] = useState(false);
   const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(null);
   const [playlistTracks, setPlaylistTracks] = useState<Track[]>([]);
   const [isLoadingPlaylistTracks, setIsLoadingPlaylistTracks] = useState(false);
@@ -80,7 +78,6 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
   const {
     playlists,
     likedSongs,
-    offlineSongs,
     createPlaylist,
     deletePlaylist,
     updatePlaylist,
@@ -93,7 +90,6 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
   useEffect(() => {
     if (route?.params?.initialTab === 'liked') {
       setViewingLiked(true);
-      setViewingOffline(false);
       setSelectedPlaylist(null);
     }
   }, [route?.params?.initialTab]);
@@ -148,7 +144,6 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
     setIsEditingPlaylistTitle(false);
     setSelectedPlaylist(pl);
     setViewingLiked(false);
-    setViewingOffline(false);
     setIsLoadingPlaylistTracks(true);
     try {
       const tracks = await DatabaseService.getPlaylistTracks(pl.id);
@@ -226,12 +221,6 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
   const handlePlayAllLiked = () => {
     if (likedSongs.length > 0) {
       playTrack(likedSongs[0], likedSongs, 'liked');
-    }
-  };
-
-  const handlePlayAllOffline = () => {
-    if (offlineSongs.length > 0) {
-      playTrack(offlineSongs[0], offlineSongs, 'offline');
     }
   };
 
@@ -348,30 +337,6 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
     await refreshLibrary();
   };
 
-  const handleClearAllOffline = () => {
-    Alert.alert(
-      'Hapus Semua Lagu Offline',
-      'Apakah Anda yakin ingin menghapus semua lagu yang tersimpan offline?',
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Hapus Semua',
-          style: 'destructive',
-          onPress: async () => {
-            await DatabaseService.clearOfflineSongs();
-            await refreshLibrary();
-            setViewingOffline(false);
-          },
-        },
-      ]
-    );
-  };
-
-  const handleRemoveOfflineTrack = async (trackId: string) => {
-    await DatabaseService.removeOfflineSong(trackId);
-    await refreshLibrary();
-  };
-
   const handleRemoveTrackFromPlaylist = async (trackId: string) => {
     if (!selectedPlaylist) return;
     try {
@@ -384,12 +349,12 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
     }
   };
 
-  // Has user created, liked, or saved offline songs yet?
+  // Has user created or liked songs yet?
   const isLibraryEmpty =
-    playlists.length === 0 && likedSongs.length === 0 && (offlineSongs?.length || 0) === 0;
+    playlists.length === 0 && likedSongs.length === 0;
 
-  // Timpa Full: whether user is inside a playlist, liked, or offline detail view
-  const isInsideDetail = Boolean(selectedPlaylist || viewingLiked || viewingOffline);
+  // Timpa Full: whether user is inside a playlist or liked detail view
+  const isInsideDetail = Boolean(selectedPlaylist || viewingLiked);
 
   return (
     <GradientBackground>
@@ -639,87 +604,6 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
               }}
             />
           </View>
-        ) : viewingOffline ? (
-          /* View Mode 3: Offline Songs Detail */
-          <View style={{ flex: 1 }}>
-            <View style={styles.playlistDetailHeader}>
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={() => setViewingOffline(false)}
-                style={styles.backBtn}
-              >
-                <ChevronLeft size={22} color={PALETTE.softHighlight} />
-                <Text style={styles.backBtnText}>Kembali ke Koleksi</Text>
-              </TouchableOpacity>
-
-              <View style={styles.playlistHeroCard}>
-                <View style={[styles.playlistHeroFallback, { backgroundColor: 'rgba(56, 189, 248, 0.25)' }]}>
-                  <ArrowDownToLine size={36} color="#38BDF8" />
-                </View>
-                <View style={styles.playlistHeroInfo}>
-                  <Text style={styles.playlistHeroTitle}>Lagu Offline</Text>
-                  <Text style={styles.playlistHeroDesc}>
-                    Semua lagu yang disimpan untuk didengarkan offline
-                  </Text>
-                  <Text style={styles.playlistHeroCount}>
-                    {offlineSongs.length} Lagu tersimpan
-                  </Text>
-
-                  <View style={styles.heroActionRow}>
-                    {offlineSongs.length > 0 && (
-                      <TouchableOpacity
-                        activeOpacity={0.8}
-                        onPress={handlePlayAllOffline}
-                        style={styles.playAllBtn}
-                      >
-                        <Play size={16} color="#FFFFFF" fill="#FFFFFF" />
-                        <Text style={styles.playAllBtnText}>Putar Semua</Text>
-                      </TouchableOpacity>
-                    )}
-                    {offlineSongs.length > 0 && (
-                      <TouchableOpacity
-                        activeOpacity={0.8}
-                        onPress={handleClearAllOffline}
-                        style={styles.heroDeleteBtn}
-                      >
-                        <Trash2 size={14} color="#F87171" />
-                        <Text style={styles.heroDeleteBtnText}>Hapus Semua</Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                </View>
-              </View>
-            </View>
-
-            <FlatList
-              data={offlineSongs}
-              keyExtractor={(item) => item.id}
-              contentContainerStyle={styles.listContent}
-              showsVerticalScrollIndicator={false}
-              renderItem={({ item }) => {
-                const isActive = currentTrack?.id === item.id;
-                return (
-                  <View style={styles.trackItemWithDelete}>
-                    <View style={{ flex: 1 }}>
-                      <TrackListItem
-                        track={item}
-                        isActive={isActive}
-                        isPlaying={isActive && isPlaying}
-                        onPress={() => playTrack(item, offlineSongs, 'offline')}
-                      />
-                    </View>
-                    <TouchableOpacity
-                      activeOpacity={0.7}
-                      onPress={() => handleRemoveOfflineTrack(item.id)}
-                      style={styles.removeTrackBtn}
-                    >
-                      <Trash2 size={16} color="rgba(248, 113, 113, 0.7)" />
-                    </TouchableOpacity>
-                  </View>
-                );
-              }}
-            />
-          </View>
         ) : isLibraryEmpty ? (
           /* When user hasn't made anything yet: subtle "masih kosong" text in center */
           <View style={styles.emptyCenterWrap}>
@@ -731,9 +615,6 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
             data={[
               ...(likedSongs.length > 0
                 ? [{ id: '__liked__', isLikedCard: true, name: 'Lagu Favorit', trackCount: likedSongs.length }]
-                : []),
-              ...(offlineSongs.length > 0
-                ? [{ id: '__offline__', isOfflineCard: true, name: 'Lagu Offline', trackCount: offlineSongs.length }]
                 : []),
               ...playlists,
             ]}
@@ -749,7 +630,6 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                     activeOpacity={0.8}
                     onPress={() => {
                       setViewingLiked(true);
-                      setViewingOffline(false);
                       setSelectedPlaylist(null);
                     }}
                     style={styles.squareCardWrap}
@@ -761,34 +641,6 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                       <View style={styles.squareOverlay}>
                         <Text style={styles.squareTitle} numberOfLines={1}>
                           Lagu Favorit
-                        </Text>
-                        <Text style={styles.squareSub} numberOfLines={1}>
-                          {item.trackCount} lagu
-                        </Text>
-                      </View>
-                    </View>
-                  </TouchableOpacity>
-                );
-              }
-
-              if (item.isOfflineCard) {
-                return (
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    onPress={() => {
-                      setViewingLiked(false);
-                      setSelectedPlaylist(null);
-                      setViewingOffline(true);
-                    }}
-                    style={styles.squareCardWrap}
-                  >
-                    <View style={styles.squareCardInner}>
-                      <View style={[styles.squareCoverFallback, { backgroundColor: 'rgba(56, 189, 248, 0.2)' }]}>
-                        <ArrowDownToLine size={38} color="#38BDF8" />
-                      </View>
-                      <View style={styles.squareOverlay}>
-                        <Text style={styles.squareTitle} numberOfLines={1}>
-                          Lagu Offline
                         </Text>
                         <Text style={styles.squareSub} numberOfLines={1}>
                           {item.trackCount} lagu
@@ -867,29 +719,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                 </View>
               </TouchableOpacity>
 
-              {/* Option 2: Lagu Offline */}
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={() => {
-                  setIsActionSheetOpen(false);
-                  setViewingLiked(false);
-                  setSelectedPlaylist(null);
-                  setViewingOffline(true);
-                }}
-                style={styles.actionOptionItem}
-              >
-                <View style={[styles.actionOptionIconWrap, { backgroundColor: 'rgba(56, 189, 248, 0.2)' }]}>
-                  <ArrowDownToLine size={22} color="#38BDF8" />
-                </View>
-                <View style={styles.actionOptionTextGroup}>
-                  <Text style={styles.actionOptionTitle}>Lagu Offline</Text>
-                  <Text style={styles.actionOptionDesc}>
-                    Buka dan dengarkan lagu yang tersimpan offline
-                  </Text>
-                </View>
-              </TouchableOpacity>
-
-              {/* Option 3: Impor dari Spotify (Official Spotify Icon) */}
+              {/* Option 2: Impor dari Spotify (Official Spotify Icon) */}
               <TouchableOpacity
                 activeOpacity={0.7}
                 onPress={() => {

@@ -75,16 +75,6 @@ export const PlayerManager = {
 
     let finalPlayUrl = track.url;
 
-    // Check if song has been saved offline locally on disk
-    if (!finalPlayUrl.startsWith('file://')) {
-      try {
-        const offlineSong = await DatabaseService.getOfflineSong(track.id);
-        if (offlineSong?.url && offlineSong.url.startsWith('file://')) {
-          finalPlayUrl = offlineSong.url;
-        }
-      } catch {}
-    }
-
     // For remote tracks, stream directly through local high-speed proxy (eliminates Google CDN IP throttling)
     if (!finalPlayUrl.startsWith('file://') && track.url.includes('/api/stream')) {
       finalPlayUrl = track.url;
