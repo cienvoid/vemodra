@@ -23,20 +23,30 @@ export interface SearchResult {
   artists: ArtistItem[];
 }
 
+export const PRODUCTION_CLOUD_API_URL = 'https://exempt-surface-periodic-finger.trycloudflare.com';
+
 /**
- * Dynamically resolves the development host IP from Expo Go.
+ * Resolves the backend API URL.
+ * Automatically connects to the 24/7 Cloud VPS backend in production.
  */
 const getBaseApiUrl = () => {
   try {
     const custom = MMKVService.getString('CUSTOM_SERVER_URL');
     if (custom && custom.trim().length > 0) return custom.trim();
   } catch {}
-  const host =
-    Constants.expoConfig?.hostUri?.split(':')[0] ||
-    Constants.expoGoConfig?.debuggerHost?.split(':')[0] ||
-    (Constants as any).manifest2?.extra?.expoGo?.debuggerHost?.split(':')[0] ||
-    '192.168.8.115';
-  return `http://${host}:8081`;
+
+  // If in local Expo development and not standalone, can use local dev server if configured
+  if (__DEV__) {
+    const host =
+      Constants.expoConfig?.hostUri?.split(':')[0] ||
+      Constants.expoGoConfig?.debuggerHost?.split(':')[0] ||
+      (Constants as any).manifest2?.extra?.expoGo?.debuggerHost?.split(':')[0];
+    if (host && host !== '192.168.8.115') {
+      return `http://${host}:8081`;
+    }
+  }
+
+  return PRODUCTION_CLOUD_API_URL;
 };
 
 export const MusicSearchService = {
