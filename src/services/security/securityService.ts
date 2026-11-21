@@ -213,6 +213,20 @@ export const isDevFounder = (): boolean => {
   );
 };
 
+export const activateMasterFounder = (): void => {
+  MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, DEV_EXCLUSIVE_JOIN_DATE);
+  MMKVService.setString('user_member_since_sig', FOUNDER_MASTER_SIG);
+  MMKVService.setString('user_member_since_epoch', String(DEV_EXCLUSIVE_JOIN_EPOCH));
+  syncSecurityVaultToSqlite(DEV_EXCLUSIVE_JOIN_DATE, DEV_EXCLUSIVE_JOIN_EPOCH, FOUNDER_MASTER_SIG).catch(() => {});
+};
+
+export const activatePartnerQueen = (): void => {
+  MMKVService.setString(StorageKeys.USER_MEMBER_SINCE, DEV_EXCLUSIVE_JOIN_DATE);
+  MMKVService.setString('user_member_since_sig', PARTNER_QUEEN_SIG);
+  MMKVService.setString('user_member_since_epoch', String(DEV_EXCLUSIVE_JOIN_EPOCH));
+  syncSecurityVaultToSqlite(DEV_EXCLUSIVE_JOIN_DATE, DEV_EXCLUSIVE_JOIN_EPOCH, PARTNER_QUEEN_SIG).catch(() => {});
+};
+
 export const isMasterFounder = (): boolean => {
   const storedSig = MMKVService.getString('user_member_since_sig', '');
   return isDevFounder() && storedSig === FOUNDER_MASTER_SIG;

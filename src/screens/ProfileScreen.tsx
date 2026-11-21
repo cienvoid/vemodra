@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -36,11 +36,11 @@ import {
   Sparkles,
   Crown,
 } from 'lucide-react-native';
-import { useProfileStore } from '../store/useProfileStore';
+import { useProfileStore, initProfileStore } from '../store/useProfileStore';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { PlayerManager } from '../services/audio/playerManager';
 import { DatabaseService } from '../services/storage/database';
-import { isDevFounder } from '../services/security/securityService';
+import { isDevFounder, activateMasterFounder, activatePartnerQueen } from '../services/security/securityService';
 import { TrackMenuModal } from '../components/player/TrackMenuModal';
 import { Track } from '../types/music';
 import { PALETTE } from '../theme/colors';
@@ -138,6 +138,46 @@ export const ProfileScreen: React.FC = () => {
       isEn ? 'Success' : 'Sukses',
       isEn ? 'Profile successfully saved!' : 'Profil berhasil disimpan!'
     );
+  };
+
+  const tapCountRef = useRef(0);
+  const lastTapTimeRef = useRef(0);
+
+  const handleMemberSinceTap = () => {
+    const now = Date.now();
+    if (now - lastTapTimeRef.current < 700) {
+      tapCountRef.current += 1;
+    } else {
+      tapCountRef.current = 1;
+    }
+    lastTapTimeRef.current = now;
+
+    if (tapCountRef.current >= 3) {
+      tapCountRef.current = 0;
+      Alert.alert(
+        'Vemodra Founder Authority 👑',
+        'Pilih hak akses eksklusif untuk perangkat ini:',
+        [
+          {
+            text: '👑 Master Founder (Owner)',
+            onPress: () => {
+              activateMasterFounder();
+              initProfileStore();
+              Alert.alert('Status Terverifikasi', 'Akun Master Founder (Owner) aktif! Tanggal 19 November 2026 & Badge Mahkota Emas terkunci permanen.');
+            },
+          },
+          {
+            text: '👸 Queen Partner',
+            onPress: () => {
+              activatePartnerQueen();
+              initProfileStore();
+              Alert.alert('Status Terverifikasi', 'Akun Queen Partner aktif! Tanggal 19 November 2026 & Badge Mahkota Emas terkunci permanen.');
+            },
+          },
+          { text: 'Batal', style: 'cancel' },
+        ]
+      );
+    }
   };
 
   const handleRemoveFromProfile = async (trackId: string) => {
@@ -324,8 +364,12 @@ export const ProfileScreen: React.FC = () => {
           {/* 5. TAB CONTENT */}
           {activeTab === 'main' && (
             <View style={styles.tabContentContainer}>
-              {/* Member Since Section */}
-              <View style={styles.memberSinceContainer}>
+              {/* Member Since Section (Triple tap to open Founder Authority) */}
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={handleMemberSinceTap}
+                style={styles.memberSinceContainer}
+              >
                 <Text style={styles.sectionHeaderLabel}>{t.memberSince}</Text>
                 <View style={styles.memberSinceRow}>
                   <View style={styles.memberIconCircle}>
@@ -333,7 +377,7 @@ export const ProfileScreen: React.FC = () => {
                   </View>
                   <Text style={styles.memberSinceText}>{memberSince}</Text>
                 </View>
-              </View>
+              </TouchableOpacity>
 
               {/* Section: Lagu Favorit (Pure Label Header + Horizontal Carousel) */}
               <View style={styles.favoriteSectionContainer}>

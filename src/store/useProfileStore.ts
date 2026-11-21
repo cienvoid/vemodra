@@ -68,7 +68,7 @@ if (globalBannerColor === '#F472B6') {
   MMKVService.setString(StorageKeys.USER_BANNER_COLOR, '#000000');
 }
 let globalBannerImageUri = MMKVService.getString(StorageKeys.USER_BANNER_IMAGE, '');
-let globalMemberSince = getOrSetInstallDate();
+let globalMemberSince = MMKVService.getString(StorageKeys.USER_MEMBER_SINCE, '');
 let globalPhotoUri = MMKVService.getString(StorageKeys.USER_PHOTO_URI, '');
 let globalStats: PlayerStats = { likedCount: 0, playlistCount: 0, playedHistoryCount: 0 };
 let globalProfileSongs: Track[] = (MMKVService.getObject<Track[]>('profile_songs_list', []) || []).slice(0, 10);
@@ -111,8 +111,6 @@ export const initProfileStore = async () => {
         sqlProfile.memberSince !== 'Jan 29, 2025'
       ) {
         globalMemberSince = normalizeToFullDate(sqlProfile.memberSince);
-      } else {
-        globalMemberSince = getOrSetInstallDate();
       }
       MMKVService.setString(StorageKeys.USER_DISPLAY_NAME, sqlProfile.displayName);
       MMKVService.setString(StorageKeys.USER_BIO, sqlProfile.bio);
@@ -147,6 +145,9 @@ export const initProfileStore = async () => {
     globalBannerImageUri = MMKVService.getString(StorageKeys.USER_BANNER_IMAGE, globalBannerImageUri || '');
     globalPhotoUri = MMKVService.getString(StorageKeys.USER_PHOTO_URI, globalPhotoUri || '');
     globalMemberSince = MMKVService.getString(StorageKeys.USER_MEMBER_SINCE, globalMemberSince);
+    if (!globalMemberSince) {
+      globalMemberSince = getOrSetInstallDate();
+    }
     globalProfileSongs = (MMKVService.getObject<Track[]>('profile_songs_list', []) || []).slice(0, 10);
 
     notifyListeners();

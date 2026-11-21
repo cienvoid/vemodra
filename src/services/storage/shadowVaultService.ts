@@ -184,12 +184,9 @@ export const ShadowVaultService = {
           hasChanges = true;
         }
 
-        // Restore verified Member Since and Signature (ignoring old buggy placeholders)
+        // Restore verified Member Since and Signature
         const isBuggyDate =
-          payload.memberSince === '19 November 2026' ||
-          payload.memberSince === '19 Nov 2026' ||
-          payload.memberSince === 'Jan 29, 2025' ||
-          payload.memberSinceEpoch === 1795078800000;
+          payload.memberSince === 'Jan 29, 2025';
 
         if (payload.memberSince && !isBuggyDate) {
           const fullDate = normalizeToFullDate(payload.memberSince);

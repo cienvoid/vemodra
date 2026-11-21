@@ -176,13 +176,16 @@ async function resolveStreamUrl(rawId) {
         setTimeout(() => reject(new Error('YTDL resolution timed out')), 4500)
       );
       const info = await Promise.race([infoPromise, timeoutPromise]);
-      const audioFormats = info.formats.filter((f) => f.hasAudio && !f.hasVideo);
+      let audioFormats = info.formats.filter((f) => f.hasAudio && !f.hasVideo && Boolean(f.url));
+      if (audioFormats.length === 0) {
+        audioFormats = info.formats.filter((f) => f.hasAudio && Boolean(f.url));
+      }
       const mp4Formats = audioFormats.filter((f) => f.container === 'mp4');
       let bestAudio = null;
       if (mp4Formats.length > 0) {
         mp4Formats.sort((a, b) => (b.audioBitrate || 0) - (a.audioBitrate || 0));
         bestAudio = mp4Formats[0];
-      } else {
+      } else if (audioFormats.length > 0) {
         audioFormats.sort((a, b) => (b.audioBitrate || 0) - (a.audioBitrate || 0));
         bestAudio = audioFormats[0];
       }
