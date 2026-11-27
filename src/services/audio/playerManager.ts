@@ -36,7 +36,7 @@ export const PlayerManager = {
       try {
         await ExpoAudioModule.setAudioModeAsync({
           playsInSilentMode: true,
-          interruptionMode: 'doNotMix',
+          interruptionMode: 'doNotMixPersistent',
           shouldPlayInBackground: true,
           shouldRouteThroughEarpiece: false,
         });
@@ -105,7 +105,10 @@ export const PlayerManager = {
     if (ExpoAudioModule?.createAudioPlayer) {
       if (requestId !== currentPlayRequestId) return;
       try {
-        const player = ExpoAudioModule.createAudioPlayer(finalPlayUrl, { updateInterval: 500 });
+        const player = ExpoAudioModule.createAudioPlayer(finalPlayUrl, {
+          updateInterval: 500,
+          keepAudioSessionActive: true,
+        });
         if (requestId !== currentPlayRequestId) {
           try {
             player.pause();
@@ -113,9 +116,12 @@ export const PlayerManager = {
           } catch {}
           return;
         }
-        player.play();
 
-        // Android & iOS Lockscreen Media Notification
+        // Lock volume at 100% full gain to prevent Bluetooth audio attenuation
+        player.volume = 1.0;
+        player.muted = false;
+
+        // Android & iOS Lockscreen Media Notification (configured BEFORE play to prevent OS ducking renegotiation)
         if (typeof player.setActiveForLockScreen === 'function') {
           try {
             player.setActiveForLockScreen(
@@ -140,9 +146,17 @@ export const PlayerManager = {
           }
         }
 
+        player.play();
+        player.volume = 1.0;
+
         // Listen for status updates & auto-advance on track completion
         if (typeof player.addListener === 'function') {
           player.addListener('playbackStatusUpdate', (status: any) => {
+            // Anti-ducking guard: maintain balanced full volume continuously from start to finish
+            if (player.volume !== undefined && player.volume < 1.0) {
+              try { player.volume = 1.0; } catch {}
+            }
+
             const currentTime = status.currentTime || 0;
             const trackDuration = status.duration || track.duration;
             onStatusUpdateCallback?.({
@@ -183,6 +197,7 @@ export const PlayerManager = {
         if (isPlaying) {
           expoAudioPlayerInstance.pause();
         } else {
+          expoAudioPlayerInstance.volume = 1.0;
           expoAudioPlayerInstance.play();
         }
       } catch {}
@@ -202,6 +217,7 @@ export const PlayerManager = {
       try {
         if (typeof expoAudioPlayerInstance.seekTo === 'function') {
           expoAudioPlayerInstance.seekTo(position);
+          expoAudioPlayerInstance.volume = 1.0;
         }
       } catch {}
     }
