@@ -66,13 +66,15 @@ export const usePlaybackPosition = () => {
 
 // Listen to universal PlayerManager status updates
 PlayerManager.setOnStatusUpdate((status) => {
-  if (status.isPlaying && (status.position > 0.05 || !status.isBuffering)) {
+  const prevLoading = globalIsLoadingTrack;
+  const prevPlaying = globalIsPlaying;
+
+  // Once audio is playing or has elapsed time or finished buffering, clear loading state immediately!
+  if (status.isPlaying || status.position > 0 || !status.isBuffering) {
     globalIsLoadingTrack = false;
   }
-  const isPlayingChanged = globalIsPlaying !== status.isPlaying;
-  if (!globalIsLoadingTrack || status.isPlaying) {
-    globalIsPlaying = status.isPlaying;
-  }
+
+  globalIsPlaying = status.isPlaying;
   globalPosition = status.position;
   globalDuration = status.duration;
 
@@ -81,8 +83,8 @@ PlayerManager.setOnStatusUpdate((status) => {
     notifyPosition();
   }
 
-  // 2. Only notify the full app when Play/Pause toggles
-  if (isPlayingChanged) {
+  // 2. Notify the full app whenever playing state OR loading spinner state changes!
+  if (prevPlaying !== globalIsPlaying || prevLoading !== globalIsLoadingTrack) {
     notify();
   }
 });

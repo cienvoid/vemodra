@@ -110,7 +110,7 @@ export const PlayerManager = {
       if (requestId !== currentPlayRequestId) return;
       try {
         const player = ExpoAudioModule.createAudioPlayer(finalPlayUrl, {
-          updateInterval: 500,
+          updateInterval: 250,
           keepAudioSessionActive: true,
         });
         if (requestId !== currentPlayRequestId) {
@@ -125,7 +125,19 @@ export const PlayerManager = {
         player.volume = 1.0;
         player.muted = false;
 
-        // Android & iOS Lockscreen Media Notification (configured BEFORE play to prevent OS ducking renegotiation)
+        // Immediately start playback on native thread with zero delay
+        player.play();
+        player.volume = 1.0;
+
+        // Notify store immediately that track playback has begun
+        onStatusUpdateCallback?.({
+          isPlaying: true,
+          position: 0,
+          duration: track.duration || 0,
+          isBuffering: false,
+        });
+
+        // Android & iOS Lockscreen Media Notification (configured right after play)
         if (typeof player.setActiveForLockScreen === 'function') {
           try {
             player.setActiveForLockScreen(
@@ -149,9 +161,6 @@ export const PlayerManager = {
             console.warn('[PlayerManager] setActiveForLockScreen warning:', e);
           }
         }
-
-        player.play();
-        player.volume = 1.0;
 
         // Listen for status updates & auto-advance on track completion
         if (typeof player.addListener === 'function') {

@@ -243,7 +243,7 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
           {/* Action buttons */}
           <View style={styles.actionsContainer}>
             <TactileButton onPress={togglePlayPause} style={styles.playBtn}>
-              {isLoadingTrack ? (
+              {isLoadingTrack && !isPlaying ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : isPlaying ? (
                 <Pause size={18} color="#FFFFFF" fill="#FFFFFF" />
