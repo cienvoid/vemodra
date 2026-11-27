@@ -85,23 +85,6 @@ export const PlayerManager = {
       return;
     }
 
-    // Pre-warm the NEXT 2 tracks in queue for zero-delay instant switching
-    if (queueList && queueList.length > 0) {
-      const currentIdx = queueList.findIndex((t) => t.id === track.id);
-      if (currentIdx !== -1) {
-        const prewarmCandidates = [queueList[currentIdx + 1], queueList[currentIdx + 2]].filter(Boolean);
-        for (let i = 0; i < prewarmCandidates.length; i++) {
-          const nextTrack = prewarmCandidates[i];
-          if (nextTrack?.url && nextTrack.url.includes('/api/stream') && !nextTrack.url.startsWith('file://')) {
-            const nextResolveEndpoint = nextTrack.url.replace('/api/stream', '/api/resolve');
-            setTimeout(() => {
-              fetch(nextResolveEndpoint, { headers: { Accept: 'application/json' } }).catch(() => {});
-            }, 300 * (i + 1));
-          }
-        }
-      }
-    }
-
     // Modern Expo Audio (Universal: works on both standalone APK & dev environments)
     if (ExpoAudioModule?.createAudioPlayer) {
       if (requestId !== currentPlayRequestId) return;
@@ -235,29 +218,13 @@ export const PlayerManager = {
   },
 
   /**
-   * Ultra-fast Stream Pre-warming: Resolves the audio format ahead of time
-   * so when the user taps play, audio begins streaming with zero delay.
+   * Safe on-demand streaming: prewarming disabled to prevent server CPU spikes and save mobile data.
    */
-  prewarmTrack(track?: Track | null): void {
-    if (!track?.url || !track.url.includes('/api/stream') || track.url.startsWith('file://')) return;
-    try {
-      const resolveUrl = track.url.replace('/api/stream', '/api/resolve');
-      fetch(resolveUrl, { headers: { Accept: 'application/json' } }).catch(() => {});
-    } catch {}
+  prewarmTrack(_track?: Track | null): void {
+    // Pure no-op: on-demand stream resolution protects server resources and user battery
   },
 
-  /**
-   * Pre-warms an array of displayed tracks (e.g. Favorite Songs carousel, search results, albums)
-   */
-  prewarmTracks(tracks: Track[]): void {
-    if (!Array.isArray(tracks) || tracks.length === 0) return;
-    const candidates = tracks.slice(0, 10);
-    candidates.forEach((t, index) => {
-      if (t.url && t.url.includes('/api/stream') && !t.url.startsWith('file://')) {
-        setTimeout(() => {
-          this.prewarmTrack(t);
-        }, index * 120);
-      }
-    });
+  prewarmTracks(_tracks: Track[]): void {
+    // Pure no-op
   },
 };
