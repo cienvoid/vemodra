@@ -917,12 +917,29 @@ config.server = {
 
 
 
-      // 4. Lyrics endpoint: /api/lyrics?track=...&artist=...&duration=...
+      // 4. Lyrics endpoint: /api/lyrics?track=...&artist=...&duration=... (Smart Alias-Aware & Strict Matching)
       if (parsedUrl.pathname === '/api/lyrics') {
-        const trackName = parsedUrl.searchParams.get('track') || '';
-        const artistName = parsedUrl.searchParams.get('artist') || '';
+        const trackName = String(
+          parsedUrl.searchParams.get('track') ||
+          parsedUrl.searchParams.get('title') ||
+          parsedUrl.searchParams.get('name') ||
+          parsedUrl.searchParams.get('q') ||
+          ''
+        ).trim();
+        const artistName = String(
+          parsedUrl.searchParams.get('artist') ||
+          parsedUrl.searchParams.get('artistName') ||
+          ''
+        ).trim();
         const durationParam = parsedUrl.searchParams.get('duration');
         const targetDuration = durationParam ? parseFloat(durationParam) : 0;
+
+        if (!trackName) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ lyrics: '', isSynced: false }));
+          return;
+        }
+
         const cacheKey = `${trackName.toLowerCase()}_${artistName.toLowerCase()}_${Math.round(targetDuration)}`;
 
         if (lyricsCache.has(cacheKey)) {
@@ -933,6 +950,47 @@ config.server = {
         }
 
         try {
+          // Helper for title similarity
+          const normStr = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ' ').replace(/\s+/g, ' ').trim();
+          const getSim = (a, b) => {
+            const nA = normStr(a);
+            const nB = normStr(b);
+            if (!nA || !nB) return 0;
+            if (nA === nB) return 1.0;
+            if (nA.includes(nB) || nB.includes(nA)) return 0.85;
+            const wA = new Set(nA.split(' '));
+            const wB = new Set(nB.split(' '));
+            let inter = 0;
+            for (const w of wA) if (wB.has(w)) inter++;
+            const un = new Set([...wA, ...wB]).size;
+            return un > 0 ? inter / un : 0;
+          };
+
+          const LOCAL_ALIASES = {
+            'cas': 'Cigarettes After Sex',
+            'c.a.s': 'Cigarettes After Sex',
+            'c.a.s.': 'Cigarettes After Sex',
+            'rhcp': 'Red Hot Chili Peppers',
+            'bmth': 'Bring Me The Horizon',
+            'soad': 'System of a Down',
+            'mcr': 'My Chemical Romance',
+            'gnr': "Guns N' Roses",
+            'a7x': 'Avenged Sevenfold',
+            'lp': 'Linkin Park',
+            'top': 'Twenty One Pilots',
+            'tøp': 'Twenty One Pilots',
+            'ff': 'Foo Fighters',
+            'oor': 'ONE OK ROCK',
+            'ratm': 'Rage Against the Machine',
+            'bvb': 'Black Veil Brides',
+            'skz': 'Stray Kids',
+            'txt': 'Tomorrow X Together',
+            'am': 'Arctic Monkeys',
+            'ptx': 'Pentatonix',
+            '5sos': '5 Seconds of Summer',
+            '1d': 'One Direction',
+          };
+
           // 1. Clean track title
           let cleanTrack = trackName
             .replace(/\(.*?\)/g, '')
@@ -961,73 +1019,92 @@ config.server = {
             }
           }
 
+          if (!cleanTrack) cleanTrack = trackName;
+
+          const artistsToTry = [cleanArtist];
+          const lowArt = cleanArtist.toLowerCase();
+          if (LOCAL_ALIASES[lowArt] && !artistsToTry.includes(LOCAL_ALIASES[lowArt])) {
+            artistsToTry.unshift(LOCAL_ALIASES[lowArt]);
+          }
+
           let lyricsText = '';
           let isSynced = false;
 
-          // Attempt A: Exact lookup with duration for perfect timestamp match
-          if (targetDuration > 0) {
-            try {
-              const exactUrl = `https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTrack)}&artist_name=${encodeURIComponent(cleanArtist)}&duration=${Math.round(targetDuration)}`;
-              const exactRes = await fetch(exactUrl, { headers: { 'User-Agent': 'VemodraApp/1.0' } });
-              if (exactRes.ok) {
-                const data = await exactRes.json();
-                if (data.syncedLyrics) {
-                  lyricsText = data.syncedLyrics;
-                  isSynced = true;
-                } else if (data.plainLyrics) {
-                  lyricsText = data.plainLyrics;
-                }
-              }
-            } catch {}
-          }
+          // Attempt A: Exact lookup (with & without duration)
+          for (const art of artistsToTry) {
+            if (lyricsText) break;
+            const getUrls = [];
+            if (targetDuration > 0) {
+              getUrls.push(`https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTrack)}&artist_name=${encodeURIComponent(art)}&duration=${Math.round(targetDuration)}`);
+            }
+            getUrls.push(`https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTrack)}&artist_name=${encodeURIComponent(art)}`);
 
-          // Attempt B: Exact lookup without duration
-          if (!lyricsText) {
-            try {
-              const lrclibUrl = `https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTrack)}&artist_name=${encodeURIComponent(cleanArtist)}`;
-              const lrcRes = await fetch(lrclibUrl, { headers: { 'User-Agent': 'VemodraApp/1.0' } });
-              if (lrcRes.ok) {
-                const data = await lrcRes.json();
-                if (data.syncedLyrics) {
-                  lyricsText = data.syncedLyrics;
-                  isSynced = true;
-                } else if (data.plainLyrics) {
-                  lyricsText = data.plainLyrics;
-                }
-              }
-            } catch {}
-          }
-
-          // Attempt C: Search fallback, scored by closest duration match
-          if (!lyricsText) {
-            try {
-              const searchUrl = `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanTrack} ${cleanArtist}`)}`;
-              const sRes = await fetch(searchUrl, { headers: { 'User-Agent': 'VemodraApp/1.0' } });
-              if (sRes.ok) {
-                const sData = await sRes.json();
-                if (Array.isArray(sData) && sData.length > 0) {
-                  // Prefer candidates with syncedLyrics
-                  const withSynced = sData.filter((item) => Boolean(item.syncedLyrics));
-                  const pool = withSynced.length > 0 ? withSynced : sData;
-
-                  if (targetDuration > 0) {
-                    pool.sort((a, b) => {
-                      const diffA = Math.abs((a.duration || 0) - targetDuration);
-                      const diffB = Math.abs((b.duration || 0) - targetDuration);
-                      return diffA - diffB;
-                    });
-                  }
-
-                  const bestMatch = pool[0];
-                  if (bestMatch.syncedLyrics) {
-                    lyricsText = bestMatch.syncedLyrics;
-                    isSynced = true;
-                  } else {
-                    lyricsText = bestMatch.plainLyrics || '';
+            for (const url of getUrls) {
+              try {
+                const exactRes = await fetch(url, { headers: { 'User-Agent': 'VemodraApp/1.0' } });
+                if (exactRes.ok) {
+                  const data = await exactRes.json();
+                  const candTitle = data.trackName || data.name || '';
+                  const candArtist = data.artistName || '';
+                  const tSim = getSim(cleanTrack, candTitle);
+                  const aSim = getSim(art, candArtist);
+                  if (tSim >= 0.45 || (tSim >= 0.3 && aSim >= 0.5)) {
+                    if (data.syncedLyrics) {
+                      lyricsText = data.syncedLyrics;
+                      isSynced = true;
+                      break;
+                    } else if (data.plainLyrics && !lyricsText) {
+                      lyricsText = data.plainLyrics;
+                      break;
+                    }
                   }
                 }
-              }
-            } catch {}
+              } catch {}
+            }
+          }
+
+          // Attempt B: Search fallback with strict candidate title scoring
+          if (!lyricsText) {
+            for (const art of artistsToTry) {
+              if (lyricsText) break;
+              try {
+                const searchUrl = `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanTrack} ${art}`)}`;
+                const sRes = await fetch(searchUrl, { headers: { 'User-Agent': 'VemodraApp/1.0' } });
+                if (sRes.ok) {
+                  const sData = await sRes.json();
+                  if (Array.isArray(sData) && sData.length > 0) {
+                    const scoredCandidates = [];
+                    for (const item of sData) {
+                      const candTitle = item.trackName || item.name || '';
+                      const candArtist = item.artistName || '';
+                      const tSim = getSim(cleanTrack, candTitle);
+                      const aSim = getSim(art, candArtist);
+
+                      if (tSim < 0.35) continue;
+
+                      let score = tSim * 2.5 + aSim * 1.5;
+                      if (item.syncedLyrics) score += 1.2;
+                      if (targetDuration > 0 && item.duration) {
+                        const diff = Math.abs(item.duration - targetDuration);
+                        score -= Math.min(diff / 60.0, 1.0);
+                      }
+                      scoredCandidates.push({ score, item });
+                    }
+
+                    scoredCandidates.sort((a, b) => b.score - a.score);
+                    if (scoredCandidates.length > 0 && scoredCandidates[0].score >= 1.5) {
+                      const best = scoredCandidates[0].item;
+                      if (best.syncedLyrics) {
+                        lyricsText = best.syncedLyrics;
+                        isSynced = true;
+                      } else {
+                        lyricsText = best.plainLyrics || '';
+                      }
+                    }
+                  }
+                }
+              } catch {}
+            }
           }
 
           // Post-process: Filter out credit / junk lines from the lyrics string

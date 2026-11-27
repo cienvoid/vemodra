@@ -168,7 +168,7 @@ export const MusicSearchService = {
     const apiBase = getBaseApiUrl();
     try {
       const durParam = duration && duration > 0 ? `&duration=${Math.round(duration)}` : '';
-      const url = `${apiBase}/api/lyrics?track=${encodeURIComponent(trackName)}&artist=${encodeURIComponent(artistName)}${durParam}`;
+      const url = `${apiBase}/api/lyrics?track=${encodeURIComponent(trackName)}&title=${encodeURIComponent(trackName)}&artist=${encodeURIComponent(artistName)}${durParam}`;
       const res = await fetch(url);
       if (res.ok) {
         const data = await res.json();
