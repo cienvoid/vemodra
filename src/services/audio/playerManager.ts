@@ -88,6 +88,12 @@ export const PlayerManager = {
         const cleanVid = track.id.replace(/^yt_/, '');
         finalPlayUrl = `${activeBase}/api/stream?id=${encodeURIComponent(cleanVid)}`;
       }
+
+      // Universal legacy fallback: if no URL or ID, resolve by song title and artist
+      if (!finalPlayUrl && track.title) {
+        const query = track.artist ? `${track.title} ${track.artist}` : track.title;
+        finalPlayUrl = `${activeBase}/api/stream?q=${encodeURIComponent(query)}&title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist || '')}`;
+      }
     }
 
     // If user tapped a different track while this was resolving, cancel immediately!

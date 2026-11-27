@@ -125,6 +125,29 @@ const initDatabase = async (db: SQLite.SQLiteDatabase): Promise<void> => {
     CREATE INDEX IF NOT EXISTS idx_history_played_at ON playback_history (played_at DESC);
     CREATE INDEX IF NOT EXISTS idx_playlist_tracks_pos ON playlist_tracks (playlist_id, position ASC);
   `);
+
+  // Self-healing database migration: Fix any legacy domain URLs from past APK versions
+  try {
+    await db.execAsync(`
+      UPDATE playlist_tracks 
+      SET url = 'https://vemodra.web.id' || substr(url, instr(url, '/api/stream'))
+      WHERE url LIKE '%/api/stream%' AND url NOT LIKE 'https://vemodra.web.id%';
+
+      UPDATE liked_songs 
+      SET url = 'https://vemodra.web.id' || substr(url, instr(url, '/api/stream'))
+      WHERE url LIKE '%/api/stream%' AND url NOT LIKE 'https://vemodra.web.id%';
+
+      UPDATE profile_songs 
+      SET url = 'https://vemodra.web.id' || substr(url, instr(url, '/api/stream'))
+      WHERE url LIKE '%/api/stream%' AND url NOT LIKE 'https://vemodra.web.id%';
+
+      UPDATE playback_history 
+      SET url = 'https://vemodra.web.id' || substr(url, instr(url, '/api/stream'))
+      WHERE url LIKE '%/api/stream%' AND url NOT LIKE 'https://vemodra.web.id%';
+    `);
+  } catch (migErr) {
+    console.warn('[Database Migration] Legacy URL migration warning:', migErr);
+  }
 };
 
 export const DatabaseService = {
