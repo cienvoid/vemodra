@@ -130,6 +130,31 @@ export const SearchScreen: React.FC = () => {
     }
   };
 
+  const performSearch = async (searchText: string) => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
+    const trimmed = searchText.trim();
+    if (trimmed.length === 0) {
+      setResults([]);
+      setAlbums([]);
+      setArtists([]);
+      setIsLoading(false);
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const searchRes = await MusicSearchService.searchWithAlbums(trimmed);
+      setResults(searchRes.tracks);
+      setAlbums(searchRes.albums);
+      setArtists(searchRes.artists);
+    } catch (err) {
+      console.warn('Search error:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const executeSearch = (searchText: string) => {
     setQuery(searchText);
     setSelectedAlbum(null);
@@ -149,21 +174,9 @@ export const SearchScreen: React.FC = () => {
     }
 
     setIsLoading(true);
-    debounceTimerRef.current = setTimeout(async () => {
-      try {
-        const searchRes = await MusicSearchService.searchWithAlbums(searchText);
-        setResults(searchRes.tracks);
-        setAlbums(searchRes.albums);
-        setArtists(searchRes.artists);
-        if (searchRes.tracks && searchRes.tracks.length > 0) {
-          PlayerManager.prewarmTracks(searchRes.tracks);
-        }
-      } catch (err) {
-        console.warn('Search error:', err);
-      } finally {
-        setIsLoading(false);
-      }
-    }, 350);
+    debounceTimerRef.current = setTimeout(() => {
+      performSearch(searchText);
+    }, 200);
   };
 
   const handleSearchChange = (text: string) => {
@@ -418,6 +431,7 @@ export const SearchScreen: React.FC = () => {
                 placeholderTextColor={PALETTE.textMuted}
                 style={styles.searchInput}
                 returnKeyType="search"
+                onSubmitEditing={() => performSearch(query)}
                 autoCorrect={false}
               />
               {query.length > 0 && (

@@ -7,6 +7,15 @@ export const MAX_PROFILE_SONGS = 10;
 
 const DB_NAME = 'vemodra_local.db';
 
+export const normalizeStoredUrl = (url?: string | null): string => {
+  if (!url || typeof url !== 'string') return '';
+  if (url.startsWith('file://')) return url;
+  if (url.includes('/api/stream')) {
+    return `https://vemodra.web.id${url.substring(url.indexOf('/api/stream'))}`;
+  }
+  return url;
+};
+
 let dbInstance: SQLite.SQLiteDatabase | null = null;
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
@@ -131,7 +140,7 @@ export const DatabaseService = {
       artist: r.artist,
       album: r.album || undefined,
       artwork: r.artwork || undefined,
-      url: r.url,
+      url: normalizeStoredUrl(r.url),
       duration: r.duration,
       source: r.source,
       addedAt: r.created_at,
@@ -311,7 +320,7 @@ export const DatabaseService = {
         artist: r.artist,
         album: r.album || undefined,
         artwork: r.artwork || undefined,
-        url: r.url || '',
+        url: normalizeStoredUrl(r.url),
         duration: r.duration || 0,
         source: r.source || 'stream',
         addedAt: r.created_at,
@@ -672,7 +681,7 @@ export const DatabaseService = {
       artist: r.artist,
       album: r.album || undefined,
       artwork: r.artwork || undefined,
-      url: r.url,
+      url: normalizeStoredUrl(r.url),
       duration: r.duration,
       source: r.source,
       addedAt: r.added_at,
@@ -773,7 +782,7 @@ export const DatabaseService = {
       artist: r.artist,
       album: r.album || undefined,
       artwork: r.artwork || undefined,
-      url: r.url,
+      url: normalizeStoredUrl(r.url),
       duration: r.duration,
       source: r.source,
       addedAt: r.played_at,

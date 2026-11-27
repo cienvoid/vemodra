@@ -1,6 +1,7 @@
 import { Track } from '../../types/music';
 import { MMKVService, StorageKeys } from '../storage/mmkvStorage';
 import { DatabaseService } from '../storage/database';
+import { PRODUCTION_CLOUD_API_URL } from '../metadata/musicSearchService';
 
 // Dynamically resolve modern Expo Audio (Expo SDK 58+)
 let ExpoAudioModule: any = null;
@@ -73,11 +74,20 @@ export const PlayerManager = {
 
     await this.initialize();
 
-    let finalPlayUrl = track.url;
+    let finalPlayUrl = track.url || '';
 
-    // For remote tracks, stream directly through local high-speed proxy (eliminates Google CDN IP throttling)
-    if (!finalPlayUrl.startsWith('file://') && track.url.includes('/api/stream')) {
-      finalPlayUrl = track.url;
+    // Route remote tracks through active high-speed backend (resolves Spotify imports & dead tunnel URLs)
+    if (!finalPlayUrl.startsWith('file://')) {
+      const activeBase = PRODUCTION_CLOUD_API_URL;
+      if (finalPlayUrl.includes('/api/stream')) {
+        const streamPath = finalPlayUrl.substring(finalPlayUrl.indexOf('/api/stream'));
+        finalPlayUrl = `${activeBase}${streamPath}`;
+      } else if (track.id?.startsWith('sp_') || track.source === 'spotify_import' || (!track.id?.startsWith('yt_') && track.title)) {
+        finalPlayUrl = `${activeBase}/api/stream?id=${encodeURIComponent(track.id)}&q=${encodeURIComponent(`${track.title} ${track.artist}`)}&title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}`;
+      } else if (track.id) {
+        const cleanVid = track.id.replace(/^yt_/, '');
+        finalPlayUrl = `${activeBase}/api/stream?id=${encodeURIComponent(cleanVid)}`;
+      }
     }
 
     // If user tapped a different track while this was resolving, cancel immediately!
