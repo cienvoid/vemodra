@@ -133,6 +133,7 @@ export const NowPlayingModal: React.FC = () => {
   const {
     currentTrack,
     isPlaying,
+    isLoadingTrack,
     repeatMode,
     isNowPlayingModalVisible,
     isLiked,
@@ -474,7 +475,9 @@ export const NowPlayingModal: React.FC = () => {
                 end={GRADIENTS.primaryGlow.end}
                 style={styles.mainPlayBtn}
               >
-                {isPlaying ? (
+                {isLoadingTrack ? (
+                  <ActivityIndicator size="large" color="#FFFFFF" />
+                ) : isPlaying ? (
                   <Pause size={32} color="#FFFFFF" fill="#FFFFFF" />
                 ) : (
                   <Play size={32} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 3 }} />

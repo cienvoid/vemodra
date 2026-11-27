@@ -22,7 +22,7 @@ const formatDuration = (seconds: number) => {
   return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
 };
 
-export const TrackListItem: React.FC<TrackListItemProps> = ({
+export const TrackListItem: React.FC<TrackListItemProps> = React.memo(({
   track,
   isActive = false,
   isPlaying = false,
@@ -118,7 +118,7 @@ export const TrackListItem: React.FC<TrackListItemProps> = ({
       </TouchableOpacity>
     </View>
   );
-};
+});
 
 const styles = StyleSheet.create({
   container: {

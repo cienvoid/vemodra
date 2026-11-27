@@ -12,7 +12,7 @@ try {
 
 let isPlayerInitialized = false;
 let expoAudioPlayerInstance: any = null;
-let onStatusUpdateCallback: ((status: { isPlaying: boolean; position: number; duration: number }) => void) | null = null;
+let onStatusUpdateCallback: ((status: { isPlaying: boolean; position: number; duration: number; isBuffering?: boolean }) => void) | null = null;
 let onPlaybackFinishedCallback: (() => void) | null = null;
 let lastTrackFinishedTimestamp = 0;
 let currentPlayRequestId = 0;
@@ -20,7 +20,7 @@ let currentPlayRequestId = 0;
 export const PlayerManager = {
   isUsingExpoGo: false,
 
-  setOnStatusUpdate(cb: (status: { isPlaying: boolean; position: number; duration: number }) => void) {
+  setOnStatusUpdate(cb: (status: { isPlaying: boolean; position: number; duration: number; isBuffering?: boolean }) => void) {
     onStatusUpdateCallback = cb;
   },
 
@@ -150,6 +150,7 @@ export const PlayerManager = {
               isPlaying: Boolean(status.playing),
               position: currentTime,
               duration: trackDuration,
+              isBuffering: Boolean(status.isBuffering),
             });
 
             // Check if audio finished playing

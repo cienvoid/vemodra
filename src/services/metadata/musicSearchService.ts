@@ -23,7 +23,7 @@ export interface SearchResult {
   artists: ArtistItem[];
 }
 
-export const PRODUCTION_CLOUD_API_URL = 'https://exempt-surface-periodic-finger.trycloudflare.com';
+export const PRODUCTION_CLOUD_API_URL = 'https://vemodra.web.id';
 
 /**
  * Resolves the backend API URL.

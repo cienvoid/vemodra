@@ -10,6 +10,7 @@ export type PlayContext = 'catalog' | 'liked' | 'playlist' | 'album' | 'offline'
 export interface PlayerStoreState {
   currentTrack: Track | null;
   isPlaying: boolean;
+  isLoadingTrack: boolean;
   position: number;
   duration: number;
   repeatMode: RepeatMode;
@@ -36,6 +37,7 @@ let globalQueue: Track[] = [];
 let globalPlayContext: PlayContext = 'catalog';
 let globalIsLiked = false;
 let globalIsPlaying = false;
+let globalIsLoadingTrack = false;
 let globalPosition = 0;
 let globalDuration = 0;
 
@@ -64,8 +66,13 @@ export const usePlaybackPosition = () => {
 
 // Listen to universal PlayerManager status updates
 PlayerManager.setOnStatusUpdate((status) => {
+  if (status.isPlaying && (status.position > 0.05 || !status.isBuffering)) {
+    globalIsLoadingTrack = false;
+  }
   const isPlayingChanged = globalIsPlaying !== status.isPlaying;
-  globalIsPlaying = status.isPlaying;
+  if (!globalIsLoadingTrack || status.isPlaying) {
+    globalIsPlaying = status.isPlaying;
+  }
   globalPosition = status.position;
   globalDuration = status.duration;
 
@@ -185,6 +192,7 @@ const autoAdvancePlayback = async () => {
 const playTrackInternal = async (track: Track, queue?: Track[], context: PlayContext = 'catalog') => {
   globalCurrentTrack = track;
   globalIsPlaying = true;
+  globalIsLoadingTrack = true;
   globalPosition = 0; // Instantly reset seekbar to 0:00 for the new song!
   globalDuration = track.duration || 0;
   globalPlayContext = context;
@@ -226,6 +234,7 @@ export const usePlayerStore = (): PlayerStoreState => {
   }, []);
 
   const togglePlayPause = useCallback(async () => {
+    globalIsLoadingTrack = false;
     const nextState = !globalIsPlaying;
     globalIsPlaying = nextState;
     notify();
@@ -233,11 +242,15 @@ export const usePlayerStore = (): PlayerStoreState => {
   }, []);
 
   const skipNext = useCallback(async () => {
+    globalIsLoadingTrack = true;
+    notify();
     await PlayerManager.skipToNext();
     await autoAdvancePlayback();
   }, []);
 
   const skipPrevious = useCallback(async () => {
+    globalIsLoadingTrack = true;
+    notify();
     await PlayerManager.skipToPrevious();
     if (globalQueue.length > 0 && globalCurrentTrack) {
       const idx = globalQueue.findIndex((t) => t.id === globalCurrentTrack?.id);
@@ -288,6 +301,7 @@ export const usePlayerStore = (): PlayerStoreState => {
   }, []);
 
   const dismissPlayer = useCallback(async () => {
+    globalIsLoadingTrack = false;
     globalIsPlaying = false;
     globalCurrentTrack = null;
     notify();
@@ -297,6 +311,7 @@ export const usePlayerStore = (): PlayerStoreState => {
   return {
     currentTrack: globalCurrentTrack,
     isPlaying: globalIsPlaying,
+    isLoadingTrack: globalIsLoadingTrack,
     position: globalPosition,
     duration: globalDuration || globalCurrentTrack?.duration || 0,
     repeatMode: globalRepeatMode,

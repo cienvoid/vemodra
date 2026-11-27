@@ -1,4 +1,4 @@
-import React, { useRef, useCallback } from 'react';
+import React, { useRef, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,7 @@ import {
   Animated,
   PanResponder,
   Easing,
+  ActivityIndicator,
 } from 'react-native';
 import { Play, Pause, SkipForward, Music, X } from 'lucide-react-native';
 import { usePlayerStore } from '../../store/usePlayerStore';
@@ -26,6 +27,7 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
   const {
     currentTrack,
     isPlaying,
+    isLoadingTrack,
     position,
     duration,
     togglePlayPause,
@@ -34,43 +36,80 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
     dismissPlayer,
   } = usePlayerStore();
 
-  const panY = useRef(new Animated.Value(0)).current;
-  const opacityAnim = useRef(new Animated.Value(1)).current;
-  const scaleAnim = useRef(new Animated.Value(1)).current;
+  const panY = useRef(new Animated.Value(60)).current;
+  const opacityAnim = useRef(new Animated.Value(0)).current;
+  const scaleAnim = useRef(new Animated.Value(0.95)).current;
   const isDismissingRef = useRef(false);
+  const prevTrackIdRef = useRef<string | null>(null);
 
-  // Silky smooth dismissal animation: slides down, fades out, and scales down subtly
-  const animateAndDismiss = useCallback(() => {
-    if (isDismissingRef.current) return;
-    isDismissingRef.current = true;
-
-    Animated.parallel([
-      Animated.timing(panY, {
-        toValue: 90,
-        duration: 220,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.timing(opacityAnim, {
-        toValue: 0,
-        duration: 200,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: true,
-      }),
-      Animated.timing(scaleAnim, {
-        toValue: 0.92,
-        duration: 220,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      dismissPlayer().then(() => {
+  // Silky smooth entrance animation when a song starts playing
+  useEffect(() => {
+    if (currentTrack) {
+      if (prevTrackIdRef.current === null) {
+        isDismissingRef.current = false;
+        panY.setValue(60);
+        opacityAnim.setValue(0);
+        scaleAnim.setValue(0.95);
+        Animated.parallel([
+          Animated.spring(panY, {
+            toValue: 0,
+            tension: 90,
+            friction: 9,
+            useNativeDriver: true,
+          }),
+          Animated.timing(opacityAnim, {
+            toValue: 1,
+            duration: 220,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.spring(scaleAnim, {
+            toValue: 1,
+            tension: 90,
+            friction: 9,
+            useNativeDriver: true,
+          }),
+        ]).start();
+      } else {
         isDismissingRef.current = false;
         panY.setValue(0);
         opacityAnim.setValue(1);
         scaleAnim.setValue(1);
-      });
-    });
+      }
+      prevTrackIdRef.current = currentTrack.id;
+    } else {
+      prevTrackIdRef.current = null;
+    }
+  }, [currentTrack?.id]);
+
+  // Silky smooth dismissal animation: stops audio instantly, slides down, fades out, and stays hidden!
+  const animateAndDismiss = useCallback(() => {
+    if (isDismissingRef.current) return;
+    isDismissingRef.current = true;
+
+    // Immediately stop audio engine for zero delay
+    dismissPlayer().catch(() => {});
+
+    Animated.parallel([
+      Animated.timing(panY, {
+        toValue: 100,
+        duration: 180,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(opacityAnim, {
+        toValue: 0,
+        duration: 160,
+        easing: Easing.in(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(scaleAnim, {
+        toValue: 0.90,
+        duration: 180,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
   }, [panY, opacityAnim, scaleAnim, dismissPlayer]);
 
   // Swipe down gesture to smoothly dismiss the mini player
@@ -204,7 +243,9 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
           {/* Action buttons */}
           <View style={styles.actionsContainer}>
             <TactileButton onPress={togglePlayPause} style={styles.playBtn}>
-              {isPlaying ? (
+              {isLoadingTrack ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : isPlaying ? (
                 <Pause size={18} color="#FFFFFF" fill="#FFFFFF" />
               ) : (
                 <Play size={18} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 2 }} />
