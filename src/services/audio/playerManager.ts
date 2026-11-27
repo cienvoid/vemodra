@@ -79,11 +79,15 @@ export const PlayerManager = {
     // Route remote tracks through active high-speed backend (resolves Spotify imports & dead tunnel URLs)
     if (!finalPlayUrl.startsWith('file://')) {
       const activeBase = PRODUCTION_CLOUD_API_URL;
-      if (finalPlayUrl.includes('/api/stream')) {
+      if (track.id?.startsWith('sp_') || track.source === 'spotify_import' || (!track.id?.startsWith('yt_') && track.title)) {
+        const qStr = `${track.title} ${track.artist || ''}`.trim();
+        finalPlayUrl = `${activeBase}/api/stream?id=${encodeURIComponent(track.id || '')}&q=${encodeURIComponent(qStr)}&title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist || '')}`;
+      } else if (finalPlayUrl.includes('/api/stream')) {
         const streamPath = finalPlayUrl.substring(finalPlayUrl.indexOf('/api/stream'));
         finalPlayUrl = `${activeBase}${streamPath}`;
-      } else if (track.id?.startsWith('sp_') || track.source === 'spotify_import' || (!track.id?.startsWith('yt_') && track.title)) {
-        finalPlayUrl = `${activeBase}/api/stream?id=${encodeURIComponent(track.id)}&q=${encodeURIComponent(`${track.title} ${track.artist}`)}&title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist)}`;
+        if (!finalPlayUrl.includes('q=') && track.title) {
+          finalPlayUrl += `&q=${encodeURIComponent(`${track.title} ${track.artist || ''}`.trim())}&title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.artist || '')}`;
+        }
       } else if (track.id) {
         const cleanVid = track.id.replace(/^yt_/, '');
         finalPlayUrl = `${activeBase}/api/stream?id=${encodeURIComponent(cleanVid)}`;
