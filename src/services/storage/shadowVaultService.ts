@@ -199,10 +199,18 @@ export const ShadowVaultService = {
           }
         }
 
-        // Restore Profile Songs
-        if (Array.isArray(payload.profileSongs) && payload.profileSongs.length > 0) {
+        // Restore Profile Songs ONLY when profile songs have never been modified/initialized yet
+        const hasExplicitInit = MMKVService.getBoolean('profile_songs_initialized', false);
+        const existingSongs = MMKVService.getObject<Track[]>('profile_songs_list', []) || [];
+        if (
+          !hasExplicitInit &&
+          existingSongs.length === 0 &&
+          Array.isArray(payload.profileSongs) &&
+          payload.profileSongs.length > 0
+        ) {
           const songs = payload.profileSongs.slice(0, MAX_PROFILE_SONGS);
           MMKVService.setObject('profile_songs_list', songs);
+          MMKVService.setBoolean('profile_songs_initialized', true);
           for (const s of songs) {
             await DatabaseService.addProfileSong(s);
           }

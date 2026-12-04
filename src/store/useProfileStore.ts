@@ -93,7 +93,11 @@ const notifyListeners = () => {
  * 3. Shadow Vault file -> recovery if needed
  * 4. FileSystem avatar & banner images
  */
+let initProfilePromise: Promise<void> | null = null;
+
 export const initProfileStore = async () => {
+  if (initProfilePromise) return initProfilePromise;
+  initProfilePromise = (async () => {
   try {
     // 1. Ensure AsyncStorage is read into MMKV memoryStore
     await initStorageAsync();
@@ -154,6 +158,8 @@ export const initProfileStore = async () => {
   } catch (err) {
     console.warn('[initProfileStore] error:', err);
   }
+  })();
+  return initProfilePromise;
 };
 
 // Auto-run on module load
@@ -183,8 +189,13 @@ export const useProfileStore = (): ProfileStoreState => {
   const refreshProfileSongs = useCallback(async () => {
     try {
       const songs = await DatabaseService.getProfileSongs();
-      globalProfileSongs = (songs || []).slice(0, 10);
-      notifyListeners();
+      const nextSongs = (songs || []).slice(0, 10);
+      const prevIds = globalProfileSongs.map((s) => s.id).join('|');
+      const nextIds = nextSongs.map((s) => s.id).join('|');
+      if (prevIds !== nextIds || globalProfileSongs.length !== nextSongs.length) {
+        globalProfileSongs = nextSongs;
+        notifyListeners();
+      }
       ShadowVaultService.saveShadowVaultSnapshot();
     } catch (err) {
       console.warn('Failed to refresh profile songs:', err);

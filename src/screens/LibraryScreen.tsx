@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,21 +9,24 @@ import {
   Alert,
   TouchableOpacity,
   ActivityIndicator,
-  Image,
   Dimensions,
+  Platform,
+  StatusBar,
 } from 'react-native';
+import Image from '../components/common/ArtworkImage';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   Plus,
   ListMusic,
   Heart,
   ListPlus,
-  Radio,
   Play,
   Trash2,
   Check,
   X,
   ChevronLeft,
-  Music,
   ExternalLink,
   Camera,
   ImagePlus,
@@ -32,7 +35,7 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import { SpotifyLogo } from '../components/common/SpotifyLogo';
 import { GradientBackground } from '../components/common/GradientBackground';
-import { GlassCard } from '../components/common/GlassCard';
+import { FocusTransitionView } from '../components/common/FocusTransitionView';
 import { TrackListItem } from '../components/player/TrackListItem';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { usePlayerStore } from '../store/usePlayerStore';
@@ -43,7 +46,7 @@ import { Playlist, Track } from '../types/music';
 import { PALETTE } from '../theme/colors';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const GRID_ITEM_SIZE = (SCREEN_WIDTH - 32 - 12) / 2;
+const GRID_ITEM_SIZE = (SCREEN_WIDTH - 36 - 12) / 2;
 
 interface LibraryScreenProps {
   route?: {
@@ -54,12 +57,20 @@ interface LibraryScreenProps {
 }
 
 export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
-  // Modals state
+  const navigation = useNavigation<any>();
+  const insets = useSafeAreaInsets();
+  const playlistsListRef = useRef<FlatList<Playlist>>(null);
+  const playlistTracksListRef = useRef<FlatList<Track>>(null);
+  const likedTracksListRef = useRef<FlatList<Track>>(null);
+  const topInset = Math.max(
+    insets.top,
+    Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) : 20
+  );
+
   const [isActionSheetOpen, setIsActionSheetOpen] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isSpotifyModalOpen, setIsSpotifyModalOpen] = useState(false);
 
-  // Form states
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [newPlaylistDesc, setNewPlaylistDesc] = useState('');
   const [newPlaylistCoverUri, setNewPlaylistCoverUri] = useState<string | null>(null);
@@ -67,7 +78,6 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
   const [isImportingSpotify, setIsImportingSpotify] = useState(false);
   const [importStatusText, setImportStatusText] = useState('');
 
-  // Navigation inside library: viewing liked songs or a selected playlist
   const [viewingLiked, setViewingLiked] = useState(false);
   const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(null);
   const [playlistTracks, setPlaylistTracks] = useState<Track[]>([]);
@@ -85,14 +95,28 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
     refreshLibrary,
   } = useLibraryStore();
 
-  const { currentTrack, isPlaying, playTrack, toggleLikeCurrentTrack } = usePlayerStore();
+  const { currentTrack, isPlaying, playTrack, togglePlayPause, toggleLikeCurrentTrack } = usePlayerStore();
 
   useEffect(() => {
     if (route?.params?.initialTab === 'liked') {
       setViewingLiked(true);
       setSelectedPlaylist(null);
+      navigation.setParams({ initialTab: undefined });
     }
-  }, [route?.params?.initialTab]);
+  }, [route?.params?.initialTab, navigation]);
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        playlistsListRef.current?.scrollToOffset({ offset: 0, animated: false });
+        playlistTracksListRef.current?.scrollToOffset({ offset: 0, animated: false });
+        likedTracksListRef.current?.scrollToOffset({ offset: 0, animated: false });
+        setSelectedPlaylist(null);
+        setViewingLiked(false);
+        setIsActionSheetOpen(false);
+      };
+    }, [])
+  );
 
   useEffect(() => {
     if (viewingLiked && likedSongs.length > 0) {
@@ -117,8 +141,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
         return res.assets[0].uri;
       }
       return null;
-    } catch (err: any) {
-      console.warn('Error picking image:', err);
+    } catch {
       Alert.alert('Gagal', 'Tidak dapat mengambil foto dari galeri perangkat.');
       return null;
     }
@@ -149,19 +172,18 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
       const tracks = await DatabaseService.getPlaylistTracks(pl.id);
       setPlaylistTracks(tracks);
 
-      // Prewarm tracks in background so they play instantly with zero delay
-      if (tracks.length > 0) {
-        PlayerManager.prewarmTracks(tracks);
-      }
-
-      // Auto-heal tracks that were previously saved with the playlist's profile picture
       if (pl.coverUri && tracks.some((t) => t.artwork === pl.coverUri)) {
         setTimeout(async () => {
           let hasUpdates = false;
           const updatedTracks = [...tracks];
+          // On-device artwork lookup is a real YouTube extraction, so cap it
+          // instead of resolving every track in a large playlist.
+          let resolveBudget = 8;
           for (let i = 0; i < updatedTracks.length; i++) {
+            if (resolveBudget <= 0) break;
             const t = updatedTracks[i];
             if (t.artwork === pl.coverUri) {
+              resolveBudget -= 1;
               try {
                 const res = await MusicSearchService.resolveArtwork(t.title, t.artist);
                 if (res?.artwork && !res.artwork.includes('unsplash.com')) {
@@ -202,7 +224,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
       await updatePlaylist(selectedPlaylist.id, trimmed, selectedPlaylist.description || '');
       setSelectedPlaylist((prev) => (prev ? { ...prev, name: trimmed } : null));
       setIsEditingPlaylistTitle(false);
-    } catch (e) {
+    } catch {
       Alert.alert('Error', 'Gagal memperbarui nama playlist.');
     }
   };
@@ -224,6 +246,14 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
     }
   };
 
+  const handleTrackPress = (track: Track, list: Track[], sourceType: 'playlist' | 'liked') => {
+    if (currentTrack?.id === track.id) {
+      togglePlayPause();
+      return;
+    }
+    playTrack(track, list, sourceType);
+  };
+
   const handleCreatePlaylist = async () => {
     if (!newPlaylistName.trim()) {
       Alert.alert('Perhatian', 'Nama playlist tidak boleh kosong.');
@@ -234,7 +264,6 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
     setNewPlaylistDesc('');
     setNewPlaylistCoverUri(null);
     setIsCreateModalOpen(false);
-    // User stays right in "Koleksi Saya" so they can comfortably see their new playlist in the collection grid
   };
 
   const handleImportSpotify = async () => {
@@ -262,14 +291,12 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
 
       setImportStatusText(`Menyimpan "${result.name}" (${result.tracks.length} lagu)...`);
 
-      // Create playlist in SQLite with Spotify cover art
       const created = await DatabaseService.createPlaylist(
         result.name,
         result.description || `Diimpor dari Spotify (${result.tracks.length} lagu)`,
         result.coverArt || null
       );
 
-      // Insert all tracks into the database
       for (const track of result.tracks) {
         await DatabaseService.addTrackToPlaylist(created.id, track);
       }
@@ -282,10 +309,9 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
       setImportStatusText('');
 
       Alert.alert(
-        'Impor Berhasil! 🎵',
+        'Impor Berhasil',
         `Playlist "${result.name}" berisi ${result.tracks.length} lagu berhasil disimpan ke koleksi Anda.`
       );
-      // User stays in "Koleksi Saya"
     } catch (err: any) {
       setIsImportingSpotify(false);
       setImportStatusText('');
@@ -349,39 +375,34 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
     }
   };
 
-  // Has user created or liked songs yet?
-  const isLibraryEmpty =
-    playlists.length === 0 && likedSongs.length === 0;
-
-  // Timpa Full: whether user is inside a playlist or liked detail view
+  const isLibraryEmpty = playlists.length === 0 && likedSongs.length === 0;
   const isInsideDetail = Boolean(selectedPlaylist || viewingLiked);
 
   return (
-    <GradientBackground>
-      <View style={styles.container}>
-        {/* Top Header: Title "Koleksi Saya", Subtitle "...lokal", and Plus Button (+) in Top Right */}
-        {/* TIMPA FULL: Only visible when NOT inside any detail view */}
+    <GradientBackground preset="solid">
+      <FocusTransitionView>
+      <View style={[styles.container, { paddingTop: topInset + 10 }]}>
         {!isInsideDetail && (
           <View style={styles.headerRow}>
             <View style={styles.headerTextGroup}>
               <Text style={styles.screenTitle}>Koleksi Saya</Text>
               <Text style={styles.screenSubtitle}>
-                Playlist, musik favorit, dan file audio lokal
+                Playlist lokal, daftar favorit, dan impor Spotify
               </Text>
             </View>
 
-            {/* Plus button in top-right */}
             <TouchableOpacity
-              activeOpacity={0.8}
+              activeOpacity={0.82}
               onPress={() => setIsActionSheetOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Tambah playlist atau impor Spotify"
               style={styles.headerPlusBtn}
             >
-              <Plus size={22} color="#FFFFFF" strokeWidth={2.5} />
+              <Plus size={22} color={PALETTE.coralInk} strokeWidth={2.6} />
             </TouchableOpacity>
           </View>
         )}
 
-        {/* View Mode 1: Selected Playlist Detail */}
         {selectedPlaylist ? (
           <View style={{ flex: 1 }}>
             <View style={styles.playlistDetailHeader}>
@@ -391,9 +412,11 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                   setSelectedPlaylist(null);
                   setIsEditingPlaylistTitle(false);
                 }}
+                accessibilityRole="button"
+                accessibilityLabel="Kembali ke koleksi"
                 style={styles.backBtn}
               >
-                <ChevronLeft size={22} color={PALETTE.softHighlight} />
+                <ChevronLeft size={22} color={PALETTE.coralAccent} />
                 <Text style={styles.backBtnText}>Kembali ke Koleksi</Text>
               </TouchableOpacity>
 
@@ -401,6 +424,8 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                 <TouchableOpacity
                   activeOpacity={0.8}
                   onPress={handleChangePlaylistCover}
+                  accessibilityRole="button"
+                  accessibilityLabel="Ganti foto sampul playlist"
                   style={styles.playlistHeroImageTouch}
                 >
                   {selectedPlaylist.coverUri ? (
@@ -410,11 +435,11 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                     />
                   ) : (
                     <View style={styles.playlistHeroFallback}>
-                      <ListMusic size={36} color={PALETTE.softHighlight} />
+                      <ListMusic size={34} color={PALETTE.coralAccent} />
                     </View>
                   )}
                   <View style={styles.changeCoverBadge}>
-                    <Camera size={12} color="#FFFFFF" />
+                    <Camera size={12} color={PALETTE.textPrimary} />
                     <Text style={styles.changeCoverText}>Ganti</Text>
                   </View>
                 </TouchableOpacity>
@@ -429,25 +454,27 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                         autoFocus={true}
                         selectTextOnFocus={true}
                         placeholder="Nama playlist..."
-                        placeholderTextColor={PALETTE.textMuted}
+                        placeholderTextColor={PALETTE.zincMuted}
                         returnKeyType="done"
                         onSubmitEditing={handleSavePlaylistTitle}
                       />
                       <TouchableOpacity
                         activeOpacity={0.7}
                         onPress={handleSavePlaylistTitle}
+                        accessibilityRole="button"
+                        accessibilityLabel="Simpan nama playlist"
                         style={styles.confirmTitleBtn}
-                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                       >
-                        <Check size={16} color="#FFFFFF" />
+                        <Check size={16} color={PALETTE.coralInk} />
                       </TouchableOpacity>
                       <TouchableOpacity
                         activeOpacity={0.7}
                         onPress={handleCancelEditPlaylistTitle}
+                        accessibilityRole="button"
+                        accessibilityLabel="Batal ubah nama"
                         style={styles.cancelTitleBtn}
-                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                       >
-                        <X size={16} color={PALETTE.textMuted} />
+                        <X size={16} color={PALETTE.zincMuted} />
                       </TouchableOpacity>
                     </View>
                   ) : (
@@ -458,10 +485,11 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                       <TouchableOpacity
                         activeOpacity={0.7}
                         onPress={handleStartEditPlaylistTitle}
+                        accessibilityRole="button"
+                        accessibilityLabel="Ubah nama playlist"
                         style={styles.editTitleBtn}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                       >
-                        <Pencil size={14} color={PALETTE.softHighlight} />
+                        <Pencil size={14} color={PALETTE.coralAccent} />
                       </TouchableOpacity>
                     </View>
                   )}
@@ -473,13 +501,28 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                   </Text>
 
                   <View style={styles.heroActionRow}>
+                    {playlistTracks.length > 0 && (
+                      <TouchableOpacity
+                        activeOpacity={0.82}
+                        onPress={handlePlayAllPlaylist}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Putar semua lagu di ${selectedPlaylist.name}`}
+                        style={styles.playAllBtn}
+                      >
+                        <Play size={14} color={PALETTE.coralInk} fill={PALETTE.coralInk} />
+                        <Text style={styles.playAllBtnText}>Putar Semua</Text>
+                      </TouchableOpacity>
+                    )}
+
                     <TouchableOpacity
                       activeOpacity={0.8}
                       onPress={() => handleDeletePlaylist(selectedPlaylist.id, selectedPlaylist.name)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Hapus playlist ${selectedPlaylist.name}`}
                       style={styles.heroDeleteBtn}
                     >
-                      <Trash2 size={14} color="#F87171" />
-                      <Text style={styles.heroDeleteBtnText}>Hapus Playlist</Text>
+                      <Trash2 size={14} color="#FCA5A5" />
+                      <Text style={styles.heroDeleteBtnText}>Hapus</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -488,10 +531,20 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
 
             {isLoadingPlaylistTracks ? (
               <View style={styles.loadingContainer}>
-                <ActivityIndicator size="large" color={PALETTE.primary} />
+                <ActivityIndicator size="large" color={PALETTE.coralAccent} />
+                <Text style={styles.loadingStateText}>Memuat lagu dalam playlist...</Text>
+              </View>
+            ) : playlistTracks.length === 0 ? (
+              <View style={styles.detailEmptyCard}>
+                <ListMusic size={28} color={PALETTE.zincMuted} />
+                <Text style={styles.detailEmptyTitle}>Playlist Masih Kosong</Text>
+                <Text style={styles.detailEmptyDesc}>
+                  Tambahkan lagu melalui menu 3 titik pada lagu di Beranda atau Cari.
+                </Text>
               </View>
             ) : (
               <FlatList
+                ref={playlistTracksListRef}
                 data={playlistTracks}
                 keyExtractor={(item) => item.id}
                 contentContainerStyle={styles.listContent}
@@ -505,15 +558,17 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                           track={item}
                           isActive={isActive}
                           isPlaying={isActive && isPlaying}
-                          onPress={() => playTrack(item, playlistTracks, 'playlist')}
+                          onPress={() => handleTrackPress(item, playlistTracks, 'playlist')}
                         />
                       </View>
                       <TouchableOpacity
                         activeOpacity={0.7}
                         onPress={() => handleRemoveTrackFromPlaylist(item.id)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Hapus ${item.title} dari playlist`}
                         style={styles.removeTrackBtn}
                       >
-                        <Trash2 size={16} color="rgba(248, 113, 113, 0.7)" />
+                        <Trash2 size={16} color="#FCA5A5" />
                       </TouchableOpacity>
                     </View>
                   );
@@ -522,21 +577,22 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
             )}
           </View>
         ) : viewingLiked ? (
-          /* View Mode 2: Liked Songs Detail */
           <View style={{ flex: 1 }}>
             <View style={styles.playlistDetailHeader}>
               <TouchableOpacity
                 activeOpacity={0.7}
                 onPress={() => setViewingLiked(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Kembali ke koleksi"
                 style={styles.backBtn}
               >
-                <ChevronLeft size={22} color={PALETTE.softHighlight} />
+                <ChevronLeft size={22} color={PALETTE.coralAccent} />
                 <Text style={styles.backBtnText}>Kembali ke Koleksi</Text>
               </TouchableOpacity>
 
               <View style={styles.playlistHeroCard}>
-                <View style={[styles.playlistHeroFallback, { backgroundColor: 'rgba(239, 68, 68, 0.25)' }]}>
-                  <Heart size={36} color="#F87171" fill="#F87171" />
+                <View style={[styles.playlistHeroFallback, styles.likedHeroIconBox]}>
+                  <Heart size={32} color={PALETTE.coralAccent} fill={PALETTE.coralAccent} />
                 </View>
                 <View style={styles.playlistHeroInfo}>
                   <Text style={styles.playlistHeroTitle}>Lagu Favorit</Text>
@@ -550,11 +606,13 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                   <View style={styles.heroActionRow}>
                     {likedSongs.length > 0 && (
                       <TouchableOpacity
-                        activeOpacity={0.8}
+                        activeOpacity={0.82}
                         onPress={handlePlayAllLiked}
+                        accessibilityRole="button"
+                        accessibilityLabel="Putar semua lagu favorit"
                         style={styles.playAllBtn}
                       >
-                        <Play size={16} color="#FFFFFF" fill="#FFFFFF" />
+                        <Play size={14} color={PALETTE.coralInk} fill={PALETTE.coralInk} />
                         <Text style={styles.playAllBtnText}>Putar Semua</Text>
                       </TouchableOpacity>
                     )}
@@ -562,9 +620,11 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                       <TouchableOpacity
                         activeOpacity={0.8}
                         onPress={handleClearAllLiked}
+                        accessibilityRole="button"
+                        accessibilityLabel="Kosongkan lagu favorit"
                         style={styles.heroDeleteBtn}
                       >
-                        <Trash2 size={14} color="#F87171" />
+                        <Trash2 size={14} color="#FCA5A5" />
                         <Text style={styles.heroDeleteBtnText}>Kosongkan</Text>
                       </TouchableOpacity>
                     )}
@@ -573,114 +633,175 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
               </View>
             </View>
 
-            <FlatList
-              data={likedSongs}
-              keyExtractor={(item) => item.id}
-              contentContainerStyle={styles.listContent}
-              showsVerticalScrollIndicator={false}
-              renderItem={({ item }) => {
-                const isActive = currentTrack?.id === item.id;
-                return (
-                  <View style={styles.trackItemWithDelete}>
-                    <View style={{ flex: 1 }}>
-                      <TrackListItem
-                        track={item}
-                        isActive={isActive}
-                        isPlaying={isActive && isPlaying}
-                        isLiked={true}
-                        onPress={() => playTrack(item, likedSongs, 'liked')}
-                        onLikePress={() => toggleLikeCurrentTrack()}
-                      />
+            {likedSongs.length === 0 ? (
+              <View style={styles.detailEmptyCard}>
+                <Heart size={28} color={PALETTE.zincMuted} />
+                <Text style={styles.detailEmptyTitle}>Belum Ada Lagu Favorit</Text>
+                <Text style={styles.detailEmptyDesc}>
+                  Ketuk ikon hati saat memutar lagu untuk menyimpannya di sini.
+                </Text>
+              </View>
+            ) : (
+              <FlatList
+                ref={likedTracksListRef}
+                data={likedSongs}
+                keyExtractor={(item) => item.id}
+                contentContainerStyle={styles.listContent}
+                showsVerticalScrollIndicator={false}
+                renderItem={({ item }) => {
+                  const isActive = currentTrack?.id === item.id;
+                  return (
+                    <View style={styles.trackItemWithDelete}>
+                      <View style={{ flex: 1 }}>
+                        <TrackListItem
+                          track={item}
+                          isActive={isActive}
+                          isPlaying={isActive && isPlaying}
+                          isLiked={true}
+                          onPress={() => handleTrackPress(item, likedSongs, 'liked')}
+                          onLikePress={() => toggleLikeCurrentTrack()}
+                        />
+                      </View>
+                      <TouchableOpacity
+                        activeOpacity={0.7}
+                        onPress={() => handleRemoveLikedSong(item.id)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Hapus ${item.title} dari favorit`}
+                        style={styles.removeTrackBtn}
+                      >
+                        <Trash2 size={16} color="#FCA5A5" />
+                      </TouchableOpacity>
                     </View>
-                    <TouchableOpacity
-                      activeOpacity={0.7}
-                      onPress={() => handleRemoveLikedSong(item.id)}
-                      style={styles.removeTrackBtn}
-                    >
-                      <Trash2 size={16} color="rgba(248, 113, 113, 0.7)" />
-                    </TouchableOpacity>
-                  </View>
-                );
-              }}
-            />
+                  );
+                }}
+              />
+            )}
           </View>
         ) : isLibraryEmpty ? (
-          /* When user hasn't made anything yet: subtle "masih kosong" text in center */
           <View style={styles.emptyCenterWrap}>
-            <Text style={styles.emptyCenterText}>masih kosong</Text>
+            <View style={styles.emptyCard}>
+              <ListMusic size={34} color={PALETTE.coralAccent} />
+              <Text style={styles.emptyTitle}>Koleksi Anda Masih Kosong</Text>
+              <Text style={styles.emptyDesc}>
+                Buat daftar putar sendiri atau impor playlist Spotify agar siap diputar kapan saja.
+              </Text>
+              <View style={styles.emptyActionsRow}>
+                <TouchableOpacity
+                  activeOpacity={0.82}
+                  onPress={() => setIsCreateModalOpen(true)}
+                  accessibilityRole="button"
+                  style={styles.emptyPrimaryBtn}
+                >
+                  <Plus size={16} color={PALETTE.coralInk} />
+                  <Text style={styles.emptyPrimaryBtnText}>Buat Playlist</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  activeOpacity={0.82}
+                  onPress={() => setIsSpotifyModalOpen(true)}
+                  accessibilityRole="button"
+                  style={styles.emptySpotifyBtn}
+                >
+                  <SpotifyLogo size={16} color={PALETTE.coralAccent} />
+                  <Text style={styles.emptySpotifyBtnText}>Impor Spotify</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
           </View>
         ) : (
-          /* When user has created/imported items: Square Buttons Grid ("kotak persegi") */
           <FlatList
-            data={[
-              ...(likedSongs.length > 0
-                ? [{ id: '__liked__', isLikedCard: true, name: 'Lagu Favorit', trackCount: likedSongs.length }]
-                : []),
-              ...playlists,
-            ]}
-            keyExtractor={(item: any) => item.id}
+            ref={playlistsListRef}
+            data={playlists}
+            keyExtractor={(item) => item.id}
             numColumns={2}
             columnWrapperStyle={styles.gridRow}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
-            renderItem={({ item }: { item: any }) => {
-              if (item.isLikedCard) {
-                return (
+            ListHeaderComponent={
+              <View>
+                {likedSongs.length > 0 && (
                   <TouchableOpacity
-                    activeOpacity={0.8}
+                    activeOpacity={0.84}
                     onPress={() => {
                       setViewingLiked(true);
                       setSelectedPlaylist(null);
                     }}
-                    style={styles.squareCardWrap}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Buka Lagu Favorit, ${likedSongs.length} lagu`}
+                    style={styles.likedBannerCard}
                   >
-                    <View style={styles.squareCardInner}>
-                      <View style={[styles.squareCoverFallback, { backgroundColor: 'rgba(239, 68, 68, 0.2)' }]}>
-                        <Heart size={38} color="#F87171" fill="#F87171" />
+                    <View style={styles.likedBannerLeft}>
+                      <View style={styles.likedBannerIconBox}>
+                        <Heart size={22} color={PALETTE.coralAccent} fill={PALETTE.coralAccent} />
                       </View>
-                      <View style={styles.squareOverlay}>
-                        <Text style={styles.squareTitle} numberOfLines={1}>
-                          Lagu Favorit
-                        </Text>
-                        <Text style={styles.squareSub} numberOfLines={1}>
-                          {item.trackCount} lagu
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.likedBannerTitle}>Lagu Favorit</Text>
+                        <Text style={styles.likedBannerSub}>
+                          {likedSongs.length} lagu tersimpan
                         </Text>
                       </View>
                     </View>
-                  </TouchableOpacity>
-                );
-              }
 
-              return (
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  onPress={() => handleOpenPlaylist(item)}
-                  style={styles.squareCardWrap}
-                >
-                  <View style={styles.squareCardInner}>
-                    {item.coverUri ? (
-                      <Image source={{ uri: item.coverUri }} style={styles.squareCoverImage} />
-                    ) : (
-                      <View style={styles.squareCoverFallback}>
-                        <ListMusic size={38} color={PALETTE.softHighlight} />
-                      </View>
-                    )}
-                    <View style={styles.squareOverlay}>
-                      <Text style={styles.squareTitle} numberOfLines={1}>
-                        {item.name}
-                      </Text>
-                      <Text style={styles.squareSub} numberOfLines={1}>
-                        {item.trackCount || 0} lagu
-                      </Text>
-                    </View>
+                    <TouchableOpacity
+                      activeOpacity={0.82}
+                      onPress={handlePlayAllLiked}
+                      accessibilityRole="button"
+                      accessibilityLabel="Putar semua lagu favorit"
+                      style={styles.likedBannerPlayBtn}
+                    >
+                      <Play size={16} color={PALETTE.coralInk} fill={PALETTE.coralInk} style={{ marginLeft: 1 }} />
+                    </TouchableOpacity>
+                  </TouchableOpacity>
+                )}
+
+                <Text style={styles.sectionHeading}>
+                  Daftar Putar ({playlists.length})
+                </Text>
+
+                {playlists.length === 0 && (
+                  <View style={styles.inlinePromptCard}>
+                    <Text style={styles.inlinePromptText}>
+                      Belum ada playlist. Ketuk tombol + di kanan atas untuk membuat atau mengimpor playlist.
+                    </Text>
                   </View>
-                </TouchableOpacity>
-              );
-            }}
+                )}
+              </View>
+            }
+            renderItem={({ item }) => (
+              <TouchableOpacity
+                activeOpacity={0.82}
+                onPress={() => handleOpenPlaylist(item)}
+                accessibilityRole="button"
+                accessibilityLabel={`Buka playlist ${item.name}`}
+                style={styles.squareCardWrap}
+              >
+                <View style={styles.squareCardInner}>
+                  {item.coverUri ? (
+                    <Image source={{ uri: item.coverUri }} style={styles.squareCoverImage} />
+                  ) : (
+                    <View style={styles.squareCoverFallback}>
+                      <ListMusic size={34} color={PALETTE.zincMuted} />
+                    </View>
+                  )}
+                  <LinearGradient
+                    colors={['rgba(9, 8, 13, 0.10)', 'rgba(9, 8, 13, 0.88)', 'rgba(9, 8, 13, 0.96)']}
+                    locations={[0, 0.55, 1]}
+                    style={styles.squareScrim}
+                  >
+                    <Text style={styles.squareTitle} numberOfLines={1}>
+                      {item.name}
+                    </Text>
+                    <Text style={styles.squareSub} numberOfLines={1}>
+                      {item.trackCount || 0} lagu
+                    </Text>
+                  </LinearGradient>
+                </View>
+              </TouchableOpacity>
+            )}
           />
         )}
 
-        {/* Action Sheet Modal for "+" Button (Pure 2 Options: Buat Playlist & Impor Spotify) */}
+        {/* Action Sheet Modal */}
         <Modal
           visible={isActionSheetOpen}
           transparent
@@ -699,17 +820,17 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                 Pilih metode penambahan daftar putar musik
               </Text>
 
-              {/* Option 1: Buat Playlist Baru */}
               <TouchableOpacity
-                activeOpacity={0.7}
+                activeOpacity={0.75}
                 onPress={() => {
                   setIsActionSheetOpen(false);
-                  setTimeout(() => setIsCreateModalOpen(true), 200);
+                  setTimeout(() => setIsCreateModalOpen(true), 180);
                 }}
+                accessibilityRole="button"
                 style={styles.actionOptionItem}
               >
-                <View style={[styles.actionOptionIconWrap, { backgroundColor: 'rgba(124, 58, 237, 0.2)' }]}>
-                  <ListPlus size={22} color={PALETTE.softHighlight} />
+                <View style={styles.actionOptionIconCoral}>
+                  <ListPlus size={20} color={PALETTE.coralAccent} />
                 </View>
                 <View style={styles.actionOptionTextGroup}>
                   <Text style={styles.actionOptionTitle}>Buat Playlist Baru</Text>
@@ -719,22 +840,22 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                 </View>
               </TouchableOpacity>
 
-              {/* Option 2: Impor dari Spotify (Official Spotify Icon) */}
               <TouchableOpacity
-                activeOpacity={0.7}
+                activeOpacity={0.75}
                 onPress={() => {
                   setIsActionSheetOpen(false);
-                  setTimeout(() => setIsSpotifyModalOpen(true), 200);
+                  setTimeout(() => setIsSpotifyModalOpen(true), 180);
                 }}
+                accessibilityRole="button"
                 style={styles.actionOptionItem}
               >
-                <View style={[styles.actionOptionIconWrap, { backgroundColor: 'rgba(29, 185, 84, 0.18)' }]}>
-                  <SpotifyLogo size={24} color="#1DB954" />
+                <View style={styles.actionOptionIconSpotify}>
+                  <SpotifyLogo size={22} color={PALETTE.coralAccent} />
                 </View>
                 <View style={styles.actionOptionTextGroup}>
                   <Text style={styles.actionOptionTitle}>Impor dari Spotify</Text>
                   <Text style={styles.actionOptionDesc}>
-                    Tempel link playlist Spotify publik & impor semua lagunya
+                    Tempel link playlist Spotify publik dan impor lagunya
                   </Text>
                 </View>
               </TouchableOpacity>
@@ -742,6 +863,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
               <TouchableOpacity
                 activeOpacity={0.7}
                 onPress={() => setIsActionSheetOpen(false)}
+                accessibilityRole="button"
                 style={styles.actionSheetCancelBtn}
               >
                 <Text style={styles.actionSheetCancelText}>Tutup</Text>
@@ -758,11 +880,16 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
           onRequestClose={() => setIsCreateModalOpen(false)}
         >
           <View style={styles.modalBackdrop}>
-            <GlassCard style={styles.modalContent}>
+            <View style={styles.modalContent}>
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>Buat Playlist Baru</Text>
-                <TouchableOpacity onPress={() => setIsCreateModalOpen(false)}>
-                  <X size={20} color={PALETTE.textMuted} />
+                <TouchableOpacity
+                  onPress={() => setIsCreateModalOpen(false)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Tutup modal"
+                  style={styles.modalCloseBtn}
+                >
+                  <X size={20} color={PALETTE.zincMuted} />
                 </TouchableOpacity>
               </View>
 
@@ -770,7 +897,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                 value={newPlaylistName}
                 onChangeText={setNewPlaylistName}
                 placeholder="Nama Playlist (contoh: Santai Sore)"
-                placeholderTextColor={PALETTE.textMuted}
+                placeholderTextColor={PALETTE.zincMuted}
                 style={styles.modalInput}
                 autoFocus
               />
@@ -779,26 +906,21 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                 value={newPlaylistDesc}
                 onChangeText={setNewPlaylistDesc}
                 placeholder="Deskripsi singkat (opsional)"
-                placeholderTextColor={PALETTE.textMuted}
-                style={[styles.modalInput, { height: 60, textAlignVertical: 'top' }]}
+                placeholderTextColor={PALETTE.zincMuted}
+                style={[styles.modalInput, { height: 64, textAlignVertical: 'top' }]}
                 multiline
               />
 
-              {/* Photo Upload from Device */}
               {newPlaylistCoverUri ? (
                 <View style={styles.uploadPreviewRow}>
                   <Image source={{ uri: newPlaylistCoverUri }} style={styles.uploadPreviewImg} />
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: PALETTE.textPrimary, fontSize: 13, fontWeight: '700' }}>
-                      Foto sampul dipilih
-                    </Text>
+                    <Text style={styles.uploadSelectedTitle}>Foto sampul dipilih</Text>
                     <TouchableOpacity
                       onPress={handlePickCoverForNewPlaylist}
-                      style={{ marginTop: 3 }}
+                      style={{ minHeight: 36, justifyContent: 'center' }}
                     >
-                      <Text style={{ color: PALETTE.softHighlight, fontSize: 12, fontWeight: '600' }}>
-                        Ganti Foto
-                      </Text>
+                      <Text style={styles.uploadChangeLink}>Ganti Foto</Text>
                     </TouchableOpacity>
                   </View>
                   <TouchableOpacity
@@ -812,9 +934,10 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                 <TouchableOpacity
                   activeOpacity={0.8}
                   onPress={handlePickCoverForNewPlaylist}
+                  accessibilityRole="button"
                   style={styles.uploadCoverBtn}
                 >
-                  <ImagePlus size={18} color={PALETTE.softHighlight} />
+                  <ImagePlus size={18} color={PALETTE.coralAccent} />
                   <Text style={styles.uploadCoverBtnText}>Pilih Foto Sampul dari Galeri</Text>
                 </TouchableOpacity>
               )}
@@ -828,11 +951,11 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                 </TouchableOpacity>
 
                 <TouchableOpacity onPress={handleCreatePlaylist} style={styles.modalSubmitBtn}>
-                  <Check size={16} color="#FFFFFF" />
+                  <Check size={16} color={PALETTE.coralInk} />
                   <Text style={styles.modalSubmitText}>Simpan</Text>
                 </TouchableOpacity>
               </View>
-            </GlassCard>
+            </View>
           </View>
         </Modal>
 
@@ -846,28 +969,33 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
           }}
         >
           <View style={styles.modalBackdrop}>
-            <GlassCard style={styles.modalContent}>
+            <View style={styles.modalContent}>
               <View style={styles.modalHeader}>
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <SpotifyLogo size={22} color="#1DB954" style={{ marginRight: 8 }} />
+                  <SpotifyLogo size={22} color={PALETTE.coralAccent} style={{ marginRight: 8 }} />
                   <Text style={styles.modalTitle}>Impor dari Spotify</Text>
                 </View>
                 {!isImportingSpotify && (
-                  <TouchableOpacity onPress={() => setIsSpotifyModalOpen(false)}>
-                    <X size={20} color={PALETTE.textMuted} />
+                  <TouchableOpacity
+                    onPress={() => setIsSpotifyModalOpen(false)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Tutup modal"
+                    style={styles.modalCloseBtn}
+                  >
+                    <X size={20} color={PALETTE.zincMuted} />
                   </TouchableOpacity>
                 )}
               </View>
 
               <Text style={styles.spotifyModalSub}>
-                Silahkan salin link playlist Anda pada aplikasi Spotify
+                Tempel tautan playlist Spotify publik dari aplikasi Spotify Anda.
               </Text>
 
               <TextInput
                 value={spotifyUrl}
                 onChangeText={setSpotifyUrl}
                 placeholder="https://open.spotify.com/playlist/..."
-                placeholderTextColor={PALETTE.textMuted}
+                placeholderTextColor={PALETTE.zincMuted}
                 style={styles.modalInput}
                 editable={!isImportingSpotify}
                 autoCapitalize="none"
@@ -876,7 +1004,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
 
               {isImportingSpotify && (
                 <View style={styles.importLoadingRow}>
-                  <ActivityIndicator size="small" color="#10B981" />
+                  <ActivityIndicator size="small" color={PALETTE.coralAccent} />
                   <Text style={styles.importStatusText}>{importStatusText}</Text>
                 </View>
               )}
@@ -896,19 +1024,20 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
                   style={[styles.modalSubmitBtn, styles.spotifySubmitBtn, isImportingSpotify && { opacity: 0.6 }]}
                 >
                   {isImportingSpotify ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
+                    <ActivityIndicator size="small" color={PALETTE.coralInk} />
                   ) : (
                     <>
-                      <ExternalLink size={16} color="#FFFFFF" />
+                      <ExternalLink size={16} color={PALETTE.coralInk} />
                       <Text style={styles.modalSubmitText}>Mulai Impor</Text>
                     </>
                   )}
                 </TouchableOpacity>
               </View>
-            </GlassCard>
+            </View>
           </View>
         </Modal>
       </View>
+      </FocusTransitionView>
     </GradientBackground>
   );
 };
@@ -916,45 +1045,101 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({ route }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    paddingTop: 54,
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 20,
+    marginBottom: 18,
   },
   headerTextGroup: {
     flex: 1,
     paddingRight: 12,
   },
   screenTitle: {
-    fontSize: 26,
+    fontSize: 25,
     fontWeight: '800',
     color: PALETTE.textPrimary,
     letterSpacing: -0.5,
   },
   screenSubtitle: {
-    fontSize: 13,
-    color: PALETTE.textMuted,
+    fontSize: 13.5,
+    color: PALETTE.zincMuted,
     marginTop: 4,
   },
   headerPlusBtn: {
     width: 44,
     height: 44,
-    borderRadius: 22,
-    backgroundColor: PALETTE.primary,
+    borderRadius: 12,
+    backgroundColor: PALETTE.coralAccent,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: PALETTE.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 8,
-    elevation: 6,
   },
   listContent: {
-    paddingBottom: 130,
+    paddingBottom: 144,
+  },
+  likedBannerCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: PALETTE.editorialSurface,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: PALETTE.hairlineBorder,
+  },
+  likedBannerLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  likedBannerIconBox: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: 'rgba(251, 103, 57, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  likedBannerTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: PALETTE.textPrimary,
+  },
+  likedBannerSub: {
+    fontSize: 12.5,
+    color: PALETTE.zincMuted,
+    marginTop: 2,
+  },
+  likedBannerPlayBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: PALETTE.coralAccent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 10,
+  },
+  sectionHeading: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: PALETTE.textPrimary,
+    marginBottom: 12,
+  },
+  inlinePromptCard: {
+    backgroundColor: PALETTE.editorialSurface,
+    borderRadius: 14,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: PALETTE.hairlineBorder,
+  },
+  inlinePromptText: {
+    fontSize: 13,
+    color: PALETTE.zincMuted,
+    lineHeight: 19,
   },
   gridRow: {
     justifyContent: 'space-between',
@@ -967,11 +1152,11 @@ const styles = StyleSheet.create({
   squareCardInner: {
     width: '100%',
     height: '100%',
-    borderRadius: 18,
+    borderRadius: 14,
     overflow: 'hidden',
-    backgroundColor: 'rgba(22, 18, 36, 0.7)',
+    backgroundColor: PALETTE.editorialSurface,
     borderWidth: 1,
-    borderColor: 'rgba(167, 139, 250, 0.2)',
+    borderColor: PALETTE.hairlineBorder,
     position: 'relative',
   },
   squareCoverImage: {
@@ -981,41 +1166,28 @@ const styles = StyleSheet.create({
   squareCoverFallback: {
     width: '100%',
     height: '100%',
-    backgroundColor: 'rgba(124, 58, 237, 0.25)',
+    backgroundColor: PALETTE.editorialSurface,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  squareOverlay: {
+  squareScrim: {
     position: 'absolute',
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: 'rgba(10, 8, 16, 0.85)',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+    paddingHorizontal: 12,
+    paddingTop: 22,
+    paddingBottom: 10,
   },
   squareTitle: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
     color: PALETTE.textPrimary,
   },
   squareSub: {
-    fontSize: 11,
-    color: PALETTE.textMuted,
+    fontSize: 11.5,
+    color: PALETTE.zincSoft,
     marginTop: 2,
-  },
-  squareDeleteBtn: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   playlistDetailHeader: {
     marginBottom: 16,
@@ -1023,37 +1195,64 @@ const styles = StyleSheet.create({
   backBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 12,
+    minHeight: 44,
+    marginBottom: 8,
   },
   backBtnText: {
     fontSize: 14,
-    color: PALETTE.softHighlight,
-    fontWeight: '600',
+    color: PALETTE.coralAccent,
+    fontWeight: '700',
     marginLeft: 4,
   },
   playlistHeroCard: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(26, 21, 42, 0.7)',
-    borderRadius: 18,
+    backgroundColor: PALETTE.editorialSurface,
+    borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: 'rgba(167, 139, 250, 0.2)',
+    borderColor: PALETTE.hairlineBorder,
     alignItems: 'center',
   },
+  playlistHeroImageTouch: {
+    position: 'relative',
+  },
   playlistHeroImage: {
-    width: 86,
-    height: 86,
-    borderRadius: 14,
+    width: 88,
+    height: 88,
+    borderRadius: 12,
   },
   playlistHeroFallback: {
-    width: 86,
-    height: 86,
-    borderRadius: 14,
-    backgroundColor: 'rgba(124, 58, 237, 0.25)',
+    width: 88,
+    height: 88,
+    borderRadius: 12,
+    backgroundColor: '#1E1B28',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: PALETTE.surfaceBorder,
+    borderColor: PALETTE.hairlineBorder,
+  },
+  likedHeroIconBox: {
+    backgroundColor: 'rgba(251, 103, 57, 0.14)',
+  },
+  changeCoverBadge: {
+    position: 'absolute',
+    bottom: 4,
+    left: 4,
+    right: 4,
+    backgroundColor: 'rgba(9, 8, 13, 0.85)',
+    borderRadius: 8,
+    paddingVertical: 3,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+  },
+  changeCoverText: {
+    fontSize: 10,
+    color: PALETTE.textPrimary,
+    fontWeight: '700',
+    marginLeft: 3,
   },
   playlistHeroInfo: {
     flex: 1,
@@ -1065,16 +1264,16 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   playlistHeroTitle: {
+    flexShrink: 1,
     fontSize: 18,
     fontWeight: '800',
     color: PALETTE.textPrimary,
   },
   editTitleBtn: {
-    padding: 5,
+    width: 36,
+    height: 36,
     borderRadius: 8,
-    backgroundColor: 'rgba(124, 58, 237, 0.18)',
-    borderWidth: 1,
-    borderColor: 'rgba(167, 139, 250, 0.3)',
+    backgroundColor: 'rgba(251, 103, 57, 0.12)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1086,147 +1285,78 @@ const styles = StyleSheet.create({
   },
   editTitleInput: {
     flex: 1,
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
     color: PALETTE.textPrimary,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: '#09080D',
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: PALETTE.softHighlight,
+    borderColor: PALETTE.coralAccent,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 6,
   },
   confirmTitleBtn: {
-    padding: 7,
+    width: 36,
+    height: 36,
     borderRadius: 8,
-    backgroundColor: PALETTE.primary,
+    backgroundColor: PALETTE.coralAccent,
     alignItems: 'center',
     justifyContent: 'center',
   },
   cancelTitleBtn: {
-    padding: 7,
+    width: 36,
+    height: 36,
     borderRadius: 8,
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   playlistHeroDesc: {
-    fontSize: 12,
-    color: PALETTE.textMuted,
+    fontSize: 12.5,
+    color: PALETTE.zincMuted,
     marginTop: 2,
   },
   playlistHeroCount: {
     fontSize: 12,
-    color: PALETTE.softHighlight,
+    color: PALETTE.coralAccent,
     marginTop: 4,
-    fontWeight: '600',
-  },
-  playlistHeroImageTouch: {
-    position: 'relative',
-  },
-  changeCoverBadge: {
-    position: 'absolute',
-    bottom: 4,
-    left: 4,
-    right: 4,
-    backgroundColor: 'rgba(10, 8, 16, 0.85)',
-    borderRadius: 8,
-    paddingVertical: 3,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
-  },
-  changeCoverText: {
-    fontSize: 10,
-    color: '#FFFFFF',
     fontWeight: '700',
-    marginLeft: 3,
   },
   heroActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 8,
+    gap: 8,
+    marginTop: 10,
     flexWrap: 'wrap',
-  },
-  heroDeleteBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.35)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 14,
-    marginTop: 8,
-    marginLeft: 0,
-  },
-  heroDeleteBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#F87171',
-    marginLeft: 4,
-  },
-  uploadCoverBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: 'rgba(167, 139, 250, 0.4)',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    marginBottom: 12,
-  },
-  uploadCoverBtnText: {
-    fontSize: 13,
-    color: PALETTE.softHighlight,
-    fontWeight: '600',
-    marginLeft: 8,
-  },
-  uploadPreviewRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderRadius: 14,
-    padding: 10,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(167, 139, 250, 0.25)',
-  },
-  uploadPreviewImg: {
-    width: 48,
-    height: 48,
-    borderRadius: 10,
-    marginRight: 10,
-  },
-  uploadRemoveBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: 'rgba(239, 68, 68, 0.2)',
-  },
-  uploadRemoveText: {
-    fontSize: 12,
-    color: '#F87171',
-    fontWeight: '600',
   },
   playAllBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
-    backgroundColor: PALETTE.primary,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 14,
-    marginTop: 8,
+    backgroundColor: PALETTE.coralAccent,
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: 10,
   },
   playAllBtnText: {
-    fontSize: 12,
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: PALETTE.coralInk,
+    marginLeft: 6,
+  },
+  heroDeleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.35)',
+    minHeight: 40,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+  },
+  heroDeleteBtnText: {
+    fontSize: 12.5,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: '#FCA5A5',
     marginLeft: 5,
   },
   trackItemWithDelete: {
@@ -1234,33 +1364,123 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   removeTrackBtn: {
-    padding: 10,
+    width: 44,
+    height: 44,
     justifyContent: 'center',
     alignItems: 'center',
   },
   loadingContainer: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 60,
+    paddingVertical: 56,
+  },
+  loadingStateText: {
+    marginTop: 12,
+    fontSize: 13,
+    color: PALETTE.zincMuted,
+    fontWeight: '600',
+  },
+  detailEmptyCard: {
+    backgroundColor: PALETTE.editorialSurface,
+    borderRadius: 16,
+    padding: 24,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: PALETTE.hairlineBorder,
+  },
+  detailEmptyTitle: {
+    marginTop: 12,
+    fontSize: 15,
+    fontWeight: '700',
+    color: PALETTE.textPrimary,
+  },
+  detailEmptyDesc: {
+    marginTop: 6,
+    fontSize: 13,
+    color: PALETTE.zincMuted,
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  emptyCenterWrap: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingBottom: 90,
+  },
+  emptyCard: {
+    backgroundColor: PALETTE.editorialSurface,
+    borderRadius: 18,
+    padding: 24,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: PALETTE.hairlineBorder,
+  },
+  emptyTitle: {
+    marginTop: 14,
+    fontSize: 17,
+    fontWeight: '800',
+    color: PALETTE.textPrimary,
+    textAlign: 'center',
+  },
+  emptyDesc: {
+    marginTop: 8,
+    fontSize: 13.5,
+    color: PALETTE.zincMuted,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  emptyActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 20,
+  },
+  emptyPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    backgroundColor: PALETTE.coralAccent,
+    gap: 6,
+  },
+  emptyPrimaryBtnText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: PALETTE.coralInk,
+  },
+  emptySpotifyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    backgroundColor: PALETTE.editorialSurface,
+    borderWidth: 1,
+    borderColor: 'rgba(251, 103, 57, 0.45)',
+    gap: 6,
+  },
+  emptySpotifyBtnText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: PALETTE.textPrimary,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    backgroundColor: 'rgba(0, 0, 0, 0.78)',
     justifyContent: 'center',
     paddingHorizontal: 20,
   },
   actionSheetContent: {
-    backgroundColor: '#181428',
-    borderRadius: 24,
+    backgroundColor: PALETTE.editorialSurface,
+    borderRadius: 20,
     padding: 20,
     borderWidth: 1,
-    borderColor: 'rgba(167, 139, 250, 0.25)',
+    borderColor: PALETTE.hairlineBorder,
   },
   actionSheetHandle: {
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
     alignSelf: 'center',
     marginBottom: 16,
   },
@@ -1270,25 +1490,34 @@ const styles = StyleSheet.create({
     color: PALETTE.textPrimary,
   },
   actionSheetHeaderSub: {
-    fontSize: 12,
-    color: PALETTE.textMuted,
+    fontSize: 13,
+    color: PALETTE.zincMuted,
     marginTop: 4,
     marginBottom: 16,
   },
   actionOptionItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderRadius: 16,
+    backgroundColor: '#09080D',
+    borderRadius: 14,
     padding: 14,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: PALETTE.hairlineBorder,
   },
-  actionOptionIconWrap: {
+  actionOptionIconCoral: {
     width: 44,
     height: 44,
-    borderRadius: 14,
+    borderRadius: 12,
+    backgroundColor: 'rgba(251, 103, 57, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionOptionIconSpotify: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(251, 103, 57, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1302,23 +1531,27 @@ const styles = StyleSheet.create({
     color: PALETTE.textPrimary,
   },
   actionOptionDesc: {
-    fontSize: 12,
-    color: PALETTE.textMuted,
+    fontSize: 12.5,
+    color: PALETTE.zincMuted,
     marginTop: 2,
   },
   actionSheetCancelBtn: {
     alignItems: 'center',
-    paddingVertical: 12,
+    justifyContent: 'center',
+    minHeight: 44,
     marginTop: 4,
   },
   actionSheetCancelText: {
     fontSize: 14,
     fontWeight: '600',
-    color: PALETTE.textMuted,
+    color: PALETTE.zincMuted,
   },
   modalContent: {
+    backgroundColor: PALETTE.editorialSurface,
     padding: 20,
-    borderRadius: 22,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: PALETTE.hairlineBorder,
   },
   modalHeader: {
     flexDirection: 'row',
@@ -1331,22 +1564,84 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: PALETTE.textPrimary,
   },
+  modalCloseBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
   spotifyModalSub: {
-    fontSize: 12,
-    color: PALETTE.textMuted,
+    fontSize: 13,
+    color: PALETTE.zincMuted,
     marginBottom: 14,
-    lineHeight: 18,
+    lineHeight: 19,
   },
   modalInput: {
-    backgroundColor: 'rgba(10, 8, 16, 0.8)',
-    borderRadius: 14,
+    backgroundColor: '#09080D',
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(167, 139, 250, 0.25)',
+    borderColor: PALETTE.hairlineBorder,
     color: PALETTE.textPrimary,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 14,
     marginBottom: 12,
+  },
+  uploadCoverBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#09080D',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(251, 103, 57, 0.45)',
+    minHeight: 48,
+    paddingHorizontal: 14,
+    marginBottom: 12,
+  },
+  uploadCoverBtnText: {
+    fontSize: 13.5,
+    color: PALETTE.coralAccent,
+    fontWeight: '600',
+    marginLeft: 8,
+  },
+  uploadPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#09080D',
+    borderRadius: 12,
+    padding: 10,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: PALETTE.hairlineBorder,
+  },
+  uploadPreviewImg: {
+    width: 48,
+    height: 48,
+    borderRadius: 8,
+    marginRight: 10,
+  },
+  uploadSelectedTitle: {
+    color: PALETTE.textPrimary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  uploadChangeLink: {
+    color: PALETTE.coralAccent,
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  uploadRemoveBtn: {
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: 'rgba(239, 68, 68, 0.18)',
+  },
+  uploadRemoveText: {
+    fontSize: 12,
+    color: '#FCA5A5',
+    fontWeight: '700',
   },
   importLoadingRow: {
     flexDirection: 'row',
@@ -1355,8 +1650,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   importStatusText: {
-    fontSize: 12,
-    color: '#10B981',
+    fontSize: 12.5,
+    color: PALETTE.coralAccent,
     marginLeft: 8,
     fontWeight: '600',
   },
@@ -1364,41 +1659,32 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'flex-end',
     marginTop: 8,
+    gap: 8,
   },
   modalCancelBtn: {
+    minHeight: 44,
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    marginRight: 8,
+    justifyContent: 'center',
   },
   modalCancelText: {
-    color: PALETTE.textMuted,
+    color: PALETTE.zincMuted,
     fontWeight: '600',
   },
   modalSubmitBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: PALETTE.primary,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 12,
+    justifyContent: 'center',
+    backgroundColor: PALETTE.coralAccent,
+    minHeight: 44,
+    paddingHorizontal: 18,
+    borderRadius: 10,
   },
   spotifySubmitBtn: {
-    backgroundColor: '#10B981',
+    backgroundColor: PALETTE.coralAccent,
   },
   modalSubmitText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
+    color: PALETTE.coralInk,
+    fontWeight: '800',
     marginLeft: 6,
-  },
-  emptyCenterWrap: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyCenterText: {
-    fontSize: 13,
-    color: 'rgba(255, 255, 255, 0.35)',
-    fontWeight: '500',
-    letterSpacing: 0.5,
   },
 });

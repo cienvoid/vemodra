@@ -421,7 +421,7 @@ function getSongArtistNames(s) {
   return names;
 }
 
-// Gen Z Popular Hits Pool (Indonesian & Global)
+// Gen Z Popular Hits Pool (Indonesian, Global & Galau)
 const GEN_Z_QUERIES = [
   'Bernadya Satu Bulan',
   'Bernadya Untungnya Hidup Harus Tetap Berjalan',
@@ -448,6 +448,42 @@ const GEN_Z_QUERIES = [
   'Arctic Monkeys I Wanna Be Yours',
   'Taylor Swift Cruel Summer',
   'Laufey From The Start',
+  'Mahalini Sial',
+  'For Revenge Serana',
+  'Sheila on 7 Dan',
+  'Feby Putri Runtuh',
+  'Pamungkas To the Bone',
+  'Reality Club Anything You Want',
+  'Olivia Rodrigo vampire',
+  'Conan Gray Heather',
+];
+
+// Gen Z Fresh New Releases Pool
+const GEN_Z_NEW_RELEASES_QUERIES = [
+  'Rose Bruno Mars APT',
+  'Lady Gaga Bruno Mars Die With A Smile',
+  'Billie Eilish BIRDS OF A FEATHER',
+  'Sabrina Carpenter Taste',
+  'Bernadya Kata Mereka Ini Berlebihan',
+  'Bernadya Kini Mereka Tahu',
+  'Sal Priadi Gala Bunga Matahari',
+  'Juicy Luicy Malu Malu Mau',
+  'NIKI Too Much Of A Good Thing',
+  'Chappell Roan Good Luck Babe',
+  'Coldplay We Pray',
+  'Linkin Park The Emptiness Machine',
+  'The Weeknd Dancing In The Flames',
+  'Kendrick Lamar Not Like Us',
+  'Gracie Abrams I Love You Im Sorry',
+  'Benson Boone Beautiful Things',
+  'Teddy Swims Lose Control',
+  'Mahalini Mati Matian',
+  'For Revenge Sadrah',
+  'Hindia Cincin',
+  'Wave To Earth Annie',
+  'Cigarettes After Sex Dark Vacay',
+  'Taylor Swift I Can Do It With A Broken Heart',
+  'Billie Eilish LUNCH',
 ];
 
 const originalEnhanceMiddleware = config.server?.enhanceMiddleware;
@@ -838,37 +874,48 @@ config.server = {
         return;
       }
 
-      // 3. Gen Z Recommendations endpoint with Random Shuffle: /api/recommendations
+      function isJunkOrCoverSong(title) {
+  const low = String(title || '').toLowerCase();
+  const junkWords = ['instrumental', 'piano version', 'violin version', 'cover', 'karaoke', 'tribute', 'slowed', 'reverb', '8d audio', 'pitched', 'nightcore'];
+  return junkWords.some((w) => low.includes(w));
+}
+
+// 3. Gen Z Recommendations endpoint (10 Songs, Unique Artists): /api/recommendations
       if (parsedUrl.pathname === '/api/recommendations' || parsedUrl.pathname === '/api/trending') {
         try {
           const yt = await getYTMusic();
 
-          // Pick 3-4 random queries from Gen Z pool to get fresh variety
+          // Pick 3-5 random queries from Gen Z pool to get fresh variety
           const shuffledQueries = [...GEN_Z_QUERIES].sort(() => 0.5 - Math.random());
-          const selectedQueries = shuffledQueries.slice(0, 3);
+          const selectedQueries = shuffledQueries.slice(0, 5);
 
           const searchPromises = selectedQueries.map((q) => yt.searchSongs(q).catch(() => []));
           const searchResults = await Promise.all(searchPromises);
 
           const combinedSongs = [];
           for (const list of searchResults) {
-            combinedSongs.push(...list.slice(0, 5));
+            combinedSongs.push(...list.slice(0, 4));
           }
 
-          // Deduplicate by videoId and shuffle
+          // Deduplicate by videoId AND ensure each track has a completely unique artist
           const seen = new Set();
+          const seenArtists = new Set();
           const uniqueSongs = [];
           for (const s of combinedSongs) {
-            if (!seen.has(s.videoId)) {
-              seen.add(s.videoId);
-              uniqueSongs.push(s);
-            }
+            if (!s.videoId || seen.has(s.videoId)) continue;
+            if (isJunkOrCoverSong(s.name || s.title)) continue;
+            const rawArtist = s.artist?.name || (typeof s.artist === 'string' ? s.artist : '') || '';
+            const normArtist = rawArtist.split(/[,&/]|feat\.|ft\.|with/i)[0].replace(/[^a-z0-9]/gi, '').toLowerCase().trim();
+            if (normArtist && seenArtists.has(normArtist)) continue;
+
+            seen.add(s.videoId);
+            if (normArtist) seenArtists.add(normArtist);
+            uniqueSongs.push(s);
+            if (uniqueSongs.length >= 10) break;
           }
 
-          const shuffled = uniqueSongs.sort(() => 0.5 - Math.random()).slice(0, 15);
-
           const tracks = await Promise.all(
-            shuffled.map(async (s) => {
+            uniqueSongs.map(async (s) => {
               const rawThumb = s.thumbnails?.[s.thumbnails.length - 1]?.url;
               const { artwork, album } = await resolveTrackArtwork(
                 s.name,
@@ -892,9 +939,9 @@ config.server = {
           );
 
           // Pre-warm top 10 recommended tracks in background for instant playback
-          if (shuffled && shuffled.length > 0) {
+          if (uniqueSongs.length > 0) {
             setTimeout(() => {
-              for (const s of shuffled.slice(0, 10)) {
+              for (const s of uniqueSongs) {
                 if (s.videoId && !streamUrlCache.has(s.videoId)) {
                   resolveStreamUrl(s.videoId).catch(() => {});
                 }
@@ -907,6 +954,86 @@ config.server = {
           return;
         } catch (err) {
           console.error('[Metro Music API] Recommendations error:', err.message);
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: err.message }));
+          return;
+        }
+      }
+
+      // 3b. Gen Z Fresh New Releases endpoint (10 Songs, Unique Artists): /api/new-releases
+      if (parsedUrl.pathname === '/api/new-releases') {
+        try {
+          const yt = await getYTMusic();
+
+          // Pick 3-5 random queries from Gen Z New Releases pool
+          const shuffledQueries = [...GEN_Z_NEW_RELEASES_QUERIES].sort(() => 0.5 - Math.random());
+          const selectedQueries = shuffledQueries.slice(0, 5);
+
+          const searchPromises = selectedQueries.map((q) => yt.searchSongs(q).catch(() => []));
+          const searchResults = await Promise.all(searchPromises);
+
+          const combinedSongs = [];
+          for (const list of searchResults) {
+            combinedSongs.push(...list.slice(0, 4));
+          }
+
+          // Deduplicate by videoId AND ensure each track has a completely unique artist
+          const seen = new Set();
+          const seenArtists = new Set();
+          const uniqueSongs = [];
+          for (const s of combinedSongs) {
+            if (!s.videoId || seen.has(s.videoId)) continue;
+            if (isJunkOrCoverSong(s.name || s.title)) continue;
+            const rawArtist = s.artist?.name || (typeof s.artist === 'string' ? s.artist : '') || '';
+            const normArtist = rawArtist.split(/[,&/]|feat\.|ft\.|with/i)[0].replace(/[^a-z0-9]/gi, '').toLowerCase().trim();
+            if (normArtist && seenArtists.has(normArtist)) continue;
+
+            seen.add(s.videoId);
+            if (normArtist) seenArtists.add(normArtist);
+            uniqueSongs.push(s);
+            if (uniqueSongs.length >= 10) break;
+          }
+
+          const tracks = await Promise.all(
+            uniqueSongs.map(async (s) => {
+              const rawThumb = s.thumbnails?.[s.thumbnails.length - 1]?.url;
+              const { artwork, album } = await resolveTrackArtwork(
+                s.name,
+                s.artist?.name || 'Artis Populer',
+                s.videoId,
+                rawThumb
+              );
+
+              return {
+                id: `yt_${s.videoId}`,
+                title: s.name,
+                artist: s.artist?.name || 'Artis Populer',
+                album: s.album?.name || album || '',
+                artwork,
+                url: `http://${host}/api/stream?id=${s.videoId}`,
+                duration: Math.round(s.duration || 210),
+                source: 'stream',
+                addedAt: Date.now(),
+              };
+            })
+          );
+
+          // Pre-warm new releases tracks in background for instant playback
+          if (uniqueSongs.length > 0) {
+            setTimeout(() => {
+              for (const s of uniqueSongs) {
+                if (s.videoId && !streamUrlCache.has(s.videoId)) {
+                  resolveStreamUrl(s.videoId).catch(() => {});
+                }
+              }
+            }, 15);
+          }
+
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(tracks));
+          return;
+        } catch (err) {
+          console.error('[Metro Music API] New releases error:', err.message);
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: err.message }));
           return;

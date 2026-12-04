@@ -10,13 +10,22 @@ import {
 } from 'react-native';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Home, Search, ListMusic, User } from 'lucide-react-native';
+import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
 import { PALETTE } from '../../theme/colors';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const INNER_PADDING = 6;
+const INNER_PADDING = 5;
 const NUM_TABS = 4;
-const DEFAULT_BAR_LEFT = 18;
+const DEFAULT_BAR_LEFT = 16;
 
+const ACTIVE_COLOR = '#FFFFFF';
+const INACTIVE_COLOR = '#D4D4D8';
+
+/**
+ * Floating iOS 27-style translucent Liquid Glass bottom bar using native BlurView
+ * refraction, specular rim highlights, and an elastic sliding glass droplet pill.
+ */
 export const IOSGlassTabBar: React.FC<BottomTabBarProps> = ({
   state,
   navigation,
@@ -24,13 +33,12 @@ export const IOSGlassTabBar: React.FC<BottomTabBarProps> = ({
   const icons = [Home, Search, ListMusic, User];
   const labels = ['Beranda', 'Cari', 'Koleksi', 'Profil'];
 
-  const [barWidth, setBarWidth] = useState<number>(SCREEN_WIDTH - 36);
+  const [barWidth, setBarWidth] = useState<number>(SCREEN_WIDTH - DEFAULT_BAR_LEFT * 2);
   const [activeHoverIndex, setActiveHoverIndex] = useState<number | null>(null);
 
   const usableWidth = Math.max(0, barWidth - INNER_PADDING * 2);
-  const tabWidth = usableWidth > 0 ? usableWidth / NUM_TABS : (SCREEN_WIDTH - 48) / NUM_TABS;
+  const tabWidth = usableWidth > 0 ? usableWidth / NUM_TABS : (SCREEN_WIDTH - 42) / NUM_TABS;
 
-  // Always use refs for state & navigation to completely eliminate stale closures!
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -41,33 +49,80 @@ export const IOSGlassTabBar: React.FC<BottomTabBarProps> = ({
   tabWidthRef.current = tabWidth;
 
   const indicatorAnim = useRef(new Animated.Value(state.index * tabWidth)).current;
-  const scaleAnim = useRef(new Animated.Value(1)).current;
+  const pillScaleX = useRef(new Animated.Value(1)).current;
+  const pillScaleY = useRef(new Animated.Value(1)).current;
   const isInteracting = useRef(false);
 
-  // Sync indicator when navigation tab changes externally
+  const animatePillMove = (targetIdx: number, stretch: boolean) => {
+    const currentTabW = tabWidthRef.current > 0 ? tabWidthRef.current : (SCREEN_WIDTH - 42) / NUM_TABS;
+
+    if (stretch) {
+      Animated.parallel([
+        Animated.spring(indicatorAnim, {
+          toValue: targetIdx * currentTabW,
+          useNativeDriver: true,
+          damping: 16,
+          stiffness: 195,
+          mass: 0.72,
+        }),
+        Animated.sequence([
+          Animated.parallel([
+            Animated.spring(pillScaleX, {
+              toValue: 1.1,
+              useNativeDriver: true,
+              damping: 14,
+              stiffness: 260,
+            }),
+            Animated.spring(pillScaleY, {
+              toValue: 0.93,
+              useNativeDriver: true,
+              damping: 14,
+              stiffness: 260,
+            }),
+          ]),
+          Animated.parallel([
+            Animated.spring(pillScaleX, {
+              toValue: 1,
+              useNativeDriver: true,
+              damping: 13,
+              stiffness: 185,
+            }),
+            Animated.spring(pillScaleY, {
+              toValue: 1,
+              useNativeDriver: true,
+              damping: 13,
+              stiffness: 185,
+            }),
+          ]),
+        ]),
+      ]).start();
+    } else {
+      Animated.spring(indicatorAnim, {
+        toValue: targetIdx * currentTabW,
+        useNativeDriver: true,
+        damping: 17,
+        stiffness: 190,
+        mass: 0.75,
+      }).start();
+    }
+  };
+
   useEffect(() => {
     if (!isInteracting.current && tabWidth > 0) {
-      Animated.spring(indicatorAnim, {
-        toValue: state.index * tabWidth,
-        useNativeDriver: true,
-        friction: 8,
-        tension: 70,
-      }).start();
+      animatePillMove(state.index, false);
     }
   }, [state.index, tabWidth]);
 
-  // Robust calculation of tab index from screen X coordinate
   const getTabIndex = (screenX: number): number => {
-    const currentTabW = tabWidthRef.current > 0 ? tabWidthRef.current : (SCREEN_WIDTH - 48) / NUM_TABS;
+    const currentTabW = tabWidthRef.current > 0 ? tabWidthRef.current : (SCREEN_WIDTH - 42) / NUM_TABS;
     const leftEdge = DEFAULT_BAR_LEFT + INNER_PADDING;
     const localX = screenX - leftEdge;
     const idx = Math.floor(localX / currentTabW);
     return Math.max(0, Math.min(NUM_TABS - 1, idx));
   };
 
-  // Continuous pill position that fluidly follows finger
   const getPillPosition = (screenX: number): number => {
-    const currentTabW = tabWidthRef.current > 0 ? tabWidthRef.current : (SCREEN_WIDTH - 48) / NUM_TABS;
+    const currentTabW = tabWidthRef.current > 0 ? tabWidthRef.current : (SCREEN_WIDTH - 42) / NUM_TABS;
     const leftEdge = DEFAULT_BAR_LEFT + INNER_PADDING;
     const localX = screenX - leftEdge;
     const targetPos = localX - currentTabW / 2;
@@ -75,7 +130,6 @@ export const IOSGlassTabBar: React.FC<BottomTabBarProps> = ({
     return Math.max(0, Math.min(maxPos, targetPos));
   };
 
-  // High-performance iOS unified PanResponder (tap & drag in one seamless gesture)
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
@@ -86,24 +140,31 @@ export const IOSGlassTabBar: React.FC<BottomTabBarProps> = ({
       onPanResponderGrant: (evt, gestureState) => {
         isInteracting.current = true;
 
-        // Subtle liquid scale expansion feedback
-        Animated.spring(scaleAnim, {
-          toValue: 1.04,
-          useNativeDriver: true,
-          friction: 6,
-          tension: 90,
-        }).start();
+        Animated.parallel([
+          Animated.spring(pillScaleX, {
+            toValue: 1.08,
+            useNativeDriver: true,
+            damping: 14,
+            stiffness: 240,
+          }),
+          Animated.spring(pillScaleY, {
+            toValue: 0.94,
+            useNativeDriver: true,
+            damping: 14,
+            stiffness: 240,
+          }),
+        ]).start();
 
         const screenX = evt.nativeEvent.pageX || gestureState.x0;
         const targetIdx = getTabIndex(screenX);
         setActiveHoverIndex(targetIdx);
 
-        const currentTabW = tabWidthRef.current > 0 ? tabWidthRef.current : (SCREEN_WIDTH - 48) / NUM_TABS;
+        const currentTabW = tabWidthRef.current > 0 ? tabWidthRef.current : (SCREEN_WIDTH - 42) / NUM_TABS;
         Animated.spring(indicatorAnim, {
           toValue: targetIdx * currentTabW,
           useNativeDriver: true,
-          friction: 8,
-          tension: 80,
+          damping: 16,
+          stiffness: 205,
         }).start();
       },
 
@@ -123,14 +184,6 @@ export const IOSGlassTabBar: React.FC<BottomTabBarProps> = ({
       onPanResponderRelease: (evt, gestureState) => {
         isInteracting.current = false;
 
-        // Reset scale
-        Animated.spring(scaleAnim, {
-          toValue: 1,
-          useNativeDriver: true,
-          friction: 6,
-          tension: 80,
-        }).start();
-
         const screenX =
           gestureState.moveX > 0
             ? gestureState.moveX
@@ -139,24 +192,14 @@ export const IOSGlassTabBar: React.FC<BottomTabBarProps> = ({
         const finalIndex = getTabIndex(screenX);
         setActiveHoverIndex(null);
 
-        const currentTabW = tabWidthRef.current > 0 ? tabWidthRef.current : (SCREEN_WIDTH - 48) / NUM_TABS;
+        animatePillMove(finalIndex, true);
 
-        // High-precision spring snap to final tab position
-        Animated.spring(indicatorAnim, {
-          toValue: finalIndex * currentTabW,
-          useNativeDriver: true,
-          friction: 7,
-          tension: 70,
-        }).start();
-
-        // ALWAYS USE stateRef.current & navigationRef.current to completely eliminate stale closures!
         const currentState = stateRef.current;
         const currentNav = navigationRef.current;
         const targetRoute = currentState.routes[finalIndex];
 
         if (targetRoute) {
           const isFocused = currentState.index === finalIndex;
-
           const event = currentNav.emit({
             type: 'tabPress',
             target: targetRoute.key,
@@ -172,19 +215,7 @@ export const IOSGlassTabBar: React.FC<BottomTabBarProps> = ({
       onPanResponderTerminate: () => {
         isInteracting.current = false;
         setActiveHoverIndex(null);
-
-        Animated.spring(scaleAnim, {
-          toValue: 1,
-          useNativeDriver: true,
-        }).start();
-
-        const currentTabW = tabWidthRef.current > 0 ? tabWidthRef.current : (SCREEN_WIDTH - 48) / NUM_TABS;
-        Animated.spring(indicatorAnim, {
-          toValue: stateRef.current.index * currentTabW,
-          useNativeDriver: true,
-          friction: 7,
-          tension: 70,
-        }).start();
+        animatePillMove(stateRef.current.index, true);
       },
     })
   ).current;
@@ -192,7 +223,7 @@ export const IOSGlassTabBar: React.FC<BottomTabBarProps> = ({
   return (
     <View style={styles.floatingContainer} pointerEvents="box-none">
       <View
-        style={styles.glassBar}
+        style={styles.glassOuterShell}
         onLayout={(e) => {
           const w = e.nativeEvent.layout.width;
           if (w > 0 && Math.abs(w - barWidth) > 1) {
@@ -201,23 +232,63 @@ export const IOSGlassTabBar: React.FC<BottomTabBarProps> = ({
         }}
         {...panResponder.panHandlers}
       >
-        {/* Animated Sliding Liquid Glass Pill Indicator */}
+        <BlurView
+          intensity={58}
+          tint="dark"
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+
+        {/* Frosted glass tint tuned for Android & iOS so scrolling cards underneath do not clash sharply */}
+        <LinearGradient
+          colors={
+            Platform.OS === 'android'
+              ? [
+                  'rgba(32, 30, 42, 0.90)',
+                  'rgba(20, 19, 28, 0.94)',
+                  'rgba(12, 11, 18, 0.97)',
+                ]
+              : [
+                  'rgba(255, 255, 255, 0.20)',
+                  'rgba(30, 28, 38, 0.56)',
+                  'rgba(14, 13, 20, 0.68)',
+                ]
+          }
+          locations={[0, 0.45, 1]}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+
+        {/* Top specular glass rim line */}
+        <View style={styles.topSpecularLine} pointerEvents="none" />
+
+        {/* Sliding Translucent Liquid Droplet Pill */}
         {tabWidth > 0 && (
           <Animated.View
+            pointerEvents="none"
             style={[
               styles.activePill,
               {
                 width: tabWidth,
                 transform: [
                   { translateX: indicatorAnim },
-                  { scale: scaleAnim },
+                  { scaleX: pillScaleX },
+                  { scaleY: pillScaleY },
                 ],
               },
             ]}
-          />
+          >
+            <LinearGradient
+              colors={['rgba(255, 255, 255, 0.34)', 'rgba(255, 255, 255, 0.14)']}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+              style={styles.pillSheen}
+            />
+          </Animated.View>
         )}
 
-        {/* Tab Items Row (Visual presentation only; touches handled seamlessly above) */}
         <View style={styles.tabsRow} pointerEvents="none">
           {state.routes.map((route, index) => {
             const isSelected =
@@ -227,15 +298,19 @@ export const IOSGlassTabBar: React.FC<BottomTabBarProps> = ({
             const IconComponent = icons[index] || Home;
             const label = labels[index] || route.name;
 
-            const iconColor = isSelected ? PALETTE.softHighlight : PALETTE.textMuted;
-
             return (
-              <View key={route.key} style={styles.tabItem}>
-                <View style={styles.iconWrapper}>
+              <View
+                key={route.key}
+                style={styles.tabItem}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: state.index === index }}
+                accessibilityLabel={label}
+              >
+                <View style={[styles.iconWrapper, isSelected && styles.iconWrapperActive]}>
                   <IconComponent
                     size={20}
-                    color={iconColor}
-                    strokeWidth={isSelected ? 2.4 : 1.8}
+                    color={isSelected ? ACTIVE_COLOR : INACTIVE_COLOR}
+                    strokeWidth={isSelected ? 2.4 : 1.85}
                   />
                 </View>
 
@@ -248,6 +323,8 @@ export const IOSGlassTabBar: React.FC<BottomTabBarProps> = ({
                 >
                   {label}
                 </Text>
+
+                {isSelected && <View style={styles.activeAccentTick} />}
               </View>
             );
           })}
@@ -266,38 +343,47 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     zIndex: 99,
   },
-  glassBar: {
+  glassOuterShell: {
     width: '100%',
     height: 64,
-    backgroundColor: 'rgba(20, 16, 32, 0.88)',
     borderRadius: 32,
-    borderWidth: 1.2,
-    borderColor: 'rgba(255, 255, 255, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.30)',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: INNER_PADDING,
+    overflow: 'hidden',
     position: 'relative',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.55,
-    shadowRadius: 18,
-    elevation: 14,
+    backgroundColor: Platform.OS === 'android' ? 'rgba(18, 17, 24, 0.92)' : 'rgba(20, 19, 26, 0.42)',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.5,
+    shadowRadius: 22,
+    elevation: 16,
+  },
+  topSpecularLine: {
+    position: 'absolute',
+    top: 0,
+    left: 22,
+    right: 22,
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.55)',
   },
   activePill: {
     position: 'absolute',
     left: INNER_PADDING,
-    top: 6,
-    bottom: 6,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: 'rgba(124, 58, 237, 0.32)',
-    borderWidth: 1.2,
-    borderColor: 'rgba(196, 181, 253, 0.45)',
-    shadowColor: PALETTE.primary,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.75,
-    shadowRadius: 10,
-    elevation: 6,
+    top: 5,
+    bottom: 5,
+    height: 54,
+    borderRadius: 27,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.45)',
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  pillSheen: {
+    flex: 1,
+    borderRadius: 27,
   },
   tabsRow: {
     flexDirection: 'row',
@@ -309,32 +395,34 @@ const styles = StyleSheet.create({
   tabItem: {
     flex: 1,
     height: '100%',
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    position: 'relative',
     paddingVertical: 4,
   },
   iconWrapper: {
     alignItems: 'center',
     justifyContent: 'center',
   },
+  iconWrapperActive: {
+    transform: [{ scale: 1.07 }],
+  },
   tabLabel: {
     fontSize: 10.5,
     fontWeight: '600',
-    color: PALETTE.textMuted,
+    color: INACTIVE_COLOR,
     marginTop: 3,
     letterSpacing: -0.2,
   },
   tabLabelActive: {
-    color: PALETTE.softHighlight,
+    color: ACTIVE_COLOR,
     fontWeight: '800',
   },
-  activeDot: {
-    position: 'absolute',
-    bottom: 3,
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: PALETTE.softHighlight,
+  activeAccentTick: {
+    width: 12,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: PALETTE.coralAccent,
+    marginTop: 2,
   },
 });

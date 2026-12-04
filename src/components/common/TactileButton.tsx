@@ -1,5 +1,12 @@
 import React, { ReactNode } from 'react';
-import { Pressable, StyleSheet, ViewStyle, StyleProp, Insets } from 'react-native';
+import {
+  Pressable,
+  ViewStyle,
+  StyleProp,
+  Insets,
+  AccessibilityRole,
+  AccessibilityState,
+} from 'react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -14,6 +21,9 @@ interface TactileButtonProps {
   activeScale?: number;
   disabled?: boolean;
   hitSlop?: Insets | number;
+  accessibilityLabel?: string;
+  accessibilityRole?: AccessibilityRole;
+  accessibilityState?: AccessibilityState;
 }
 
 const SPRING_CONFIG = {
@@ -30,6 +40,9 @@ export const TactileButton: React.FC<TactileButtonProps> = ({
   activeScale = 0.96,
   disabled = false,
   hitSlop,
+  accessibilityLabel,
+  accessibilityRole = 'button',
+  accessibilityState,
 }) => {
   const scale = useSharedValue(1);
 
@@ -57,6 +70,9 @@ export const TactileButton: React.FC<TactileButtonProps> = ({
       onPressOut={handlePressOut}
       disabled={disabled}
       hitSlop={hitSlop}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole={accessibilityRole}
+      accessibilityState={accessibilityState}
       style={style}
     >
       <Animated.View style={animatedStyle}>

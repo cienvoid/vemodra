@@ -1,21 +1,21 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import {
   View,
   Text,
   TextInput,
-  Image,
   StyleSheet,
   ScrollView,
   Switch,
   Alert,
   TouchableOpacity,
   Modal,
-  Dimensions,
   Platform,
   StatusBar,
 } from 'react-native';
+import Image from '../components/common/ArtworkImage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation, useIsFocused } from '@react-navigation/native';
+import { useNavigation, useIsFocused, useFocusEffect } from '@react-navigation/native';
+import { FocusTransitionView } from '../components/common/FocusTransitionView';
 import {
   User,
   Camera,
@@ -32,11 +32,9 @@ import {
   Pencil,
   Globe,
   Play,
-  Music,
-  Sparkles,
   Crown,
 } from 'lucide-react-native';
-import { useProfileStore, initProfileStore } from '../store/useProfileStore';
+import { useProfileStore } from '../store/useProfileStore';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { PlayerManager } from '../services/audio/playerManager';
 import { DatabaseService } from '../services/storage/database';
@@ -45,19 +43,15 @@ import { TrackMenuModal } from '../components/player/TrackMenuModal';
 import { Track } from '../types/music';
 import { PALETTE } from '../theme/colors';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-// Strict 16:9 Landscape Aspect Ratio for banner height
-const BANNER_ASPECT_HEIGHT = Math.round((SCREEN_WIDTH * 9) / 16);
-
 const BANNER_PRESETS = [
-  '#000000', // Hitam / Pure Black
-  '#181428', // Dark Obsidian
-  '#F472B6', // Discord Pink / Coral
-  '#5865F2', // Discord Blurple
-  '#7C3AED', // Vemodra Deep Purple
-  '#06B6D4', // Cyber Cyan
-  '#10B981', // Emerald Green
-  '#F59E0B', // Amber Glow
+  '#09080D',
+  '#14121A',
+  '#FB6739',
+  '#C93556',
+  '#812566',
+  '#1E293B',
+  '#0F766E',
+  '#B45309',
 ];
 
 export const ProfileScreen: React.FC = () => {
@@ -89,33 +83,34 @@ export const ProfileScreen: React.FC = () => {
   } = useProfileStore();
 
   const isFocused = useIsFocused();
-  const [likedSongsList, setLikedSongsList] = useState<Track[]>([]);
 
   React.useEffect(() => {
     if (isFocused) {
       refreshProfileSongs();
-      DatabaseService.getLikedSongs().then(setLikedSongsList).catch(() => {});
     }
   }, [isFocused, stats.likedCount]);
 
-  // Display songs: strictly songs pinned to profile via "Tampilkan di Profil" (Max 10)
   const displayedSongs = (profileSongs || []).slice(0, 10);
-
-  // Ultra-fast playback: automatically pre-warm profile favorite songs in background
-  React.useEffect(() => {
-    if (displayedSongs.length > 0) {
-      PlayerManager.prewarmTracks(displayedSongs);
-    }
-  }, [displayedSongs.length]);
 
   const isEn = settings.language === 'en';
 
   const [activeTab, setActiveTab] = useState<'main' | 'activity' | 'settings'>('main');
+  const mainScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const songsHorizontalRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        mainScrollRef.current?.scrollTo({ y: 0, animated: false });
+        songsHorizontalRef.current?.scrollTo({ x: 0, animated: false });
+        setActiveTab('main');
+      };
+    }, [])
+  );
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isLangModalOpen, setIsLangModalOpen] = useState(false);
   const [selectedMenuTrack, setSelectedMenuTrack] = useState<Track | null>(null);
 
-  // Edit form state
   const [editName, setEditName] = useState(displayName);
   const [editBio, setEditBio] = useState(bio);
   const [editBannerColor, setEditBannerColor] = useState(bannerColor);
@@ -140,33 +135,6 @@ export const ProfileScreen: React.FC = () => {
     );
   };
 
-  const handleRemoveFromProfile = async (trackId: string) => {
-    try {
-      await DatabaseService.removeProfileSong(trackId);
-      await refreshProfileSongs();
-    } catch (err) {
-      console.warn('Failed to remove song from profile:', err);
-    }
-  };
-
-  const handleClearAllProfileSongs = () => {
-    Alert.alert(
-      'Hapus Semua Lagu Profil',
-      'Apakah Anda yakin ingin menghapus semua lagu dari profil Anda?',
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Hapus Semua',
-          style: 'destructive',
-          onPress: async () => {
-            await DatabaseService.clearProfileSongs();
-            await refreshProfileSongs();
-          },
-        },
-      ]
-    );
-  };
-
   const handlePickBanner = async () => {
     const success = await pickAndSaveBannerImage();
     if (success) {
@@ -185,11 +153,9 @@ export const ProfileScreen: React.FC = () => {
     );
   };
 
-  // Translations
   const t = {
     memberSince: isEn ? 'Member Since' : 'Bergabung Sejak',
-    likedSongs: isEn ? 'Liked Songs' : 'Lagu Favorit',
-    songsCount: (c: number) => (isEn ? `${c} Songs` : `${c} Lagu`),
+    likedSongs: isEn ? 'Pinned Favorites' : 'Lagu Pilihan Profil',
     tabMain: isEn ? 'Main' : 'Utama',
     tabActivity: isEn ? 'Activity' : 'Aktivitas',
     tabSettings: isEn ? 'Settings' : 'Pengaturan',
@@ -221,24 +187,24 @@ export const ProfileScreen: React.FC = () => {
     usernamePlaceholder: isEn ? 'Enter your username' : 'Masukkan username Anda',
     bioLabel: isEn ? 'Bio' : 'Bio',
     bioPlaceholder: isEn ? 'Write your profile bio...' : 'Tulis bio profil Anda...',
-    saveBtn: isEn ? 'Save Changes' : 'Simpan Perubahan',
     saveQuick: isEn ? 'Save' : 'Simpan',
   };
 
   return (
     <View style={styles.screenRoot}>
+      <FocusTransitionView>
       <ScrollView
+        ref={mainScrollRef}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Top Safe Area Spacer so status bar doesn't alter banner aspect ratio */}
-        <View style={{ height: topInset, backgroundColor: '#0F0D17' }} />
+        <View style={{ height: topInset, backgroundColor: PALETTE.base }} />
 
-        {/* 1. Header Banner (Strict True 16:9 Landscape Aspect Ratio) */}
+        {/* 16:9 Profile Banner */}
         <View
           style={[
             styles.bannerContainer,
-            { backgroundColor: bannerColor },
+            { backgroundColor: bannerColor || PALETTE.editorialSurface },
           ]}
         >
           {bannerImageUri && (
@@ -249,17 +215,18 @@ export const ProfileScreen: React.FC = () => {
             />
           )}
 
-          {/* Top Right: Pure Pencil Icon Button (No Text) */}
           <TouchableOpacity
             onPress={openEditModal}
             style={styles.bannerPencilBtn}
-            activeOpacity={0.75}
+            activeOpacity={0.78}
+            accessibilityRole="button"
+            accessibilityLabel={t.editProfileTitle}
           >
-            <Pencil size={17} color="#FFFFFF" />
+            <Pencil size={17} color={PALETTE.textPrimary} />
           </TouchableOpacity>
         </View>
 
-        {/* 2. Avatar Row (Pure PP: no camera badge, no green circle) */}
+        {/* Overlapping Profile Avatar */}
         <View style={styles.avatarRow}>
           <View style={styles.avatarWrapper}>
             <View style={styles.avatarCircle}>
@@ -267,75 +234,76 @@ export const ProfileScreen: React.FC = () => {
                 <Image source={{ uri: photoUri }} style={styles.avatarImage} />
               ) : (
                 <View style={styles.avatarPlaceholder}>
-                  <User size={46} color={PALETTE.softHighlight} />
+                  <User size={44} color={PALETTE.zincSoft} />
                 </View>
               )}
             </View>
           </View>
         </View>
 
-        {/* 3. User Identity (Username with Gold Crown Badge for verified Founder & Bio below it) */}
+        {/* Profile Identity & Editorial Underline Tabs */}
         <View style={styles.profileInfoSection}>
           <View style={styles.nameRow}>
             <Text style={styles.displayName}>{displayName}</Text>
             {isDevFounder() && (
               <View style={styles.crownBadgeContainer}>
-                <Crown size={18} color="#FFD700" fill="#FFD700" />
+                <Crown size={17} color="#FFD700" fill="#FFD700" />
               </View>
             )}
           </View>
 
-          {/* Bio text directly below username (only rendered if bio exists) */}
           {bio ? <Text style={styles.bioText}>{bio}</Text> : null}
 
-          {/* 4. Tab Segment Bar: Main | Activity | Settings */}
-          <View style={styles.tabsSegment}>
+          <View style={styles.tabsSegment} accessibilityRole="tablist">
             <TouchableOpacity
               onPress={() => setActiveTab('main')}
-              style={[styles.tabSegmentItem, activeTab === 'main' && styles.tabSegmentItemActive]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === 'main' }}
+              style={styles.tabSegmentItem}
             >
               <Text style={[styles.tabSegmentText, activeTab === 'main' && styles.tabSegmentTextActive]}>
                 {t.tabMain}
               </Text>
-              {activeTab === 'main' && <View style={styles.tabIndicator} />}
+              <View style={[styles.tabIndicator, activeTab !== 'main' && styles.tabIndicatorHidden]} />
             </TouchableOpacity>
 
             <TouchableOpacity
               onPress={() => setActiveTab('activity')}
-              style={[styles.tabSegmentItem, activeTab === 'activity' && styles.tabSegmentItemActive]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === 'activity' }}
+              style={styles.tabSegmentItem}
             >
               <Text style={[styles.tabSegmentText, activeTab === 'activity' && styles.tabSegmentTextActive]}>
                 {t.tabActivity}
               </Text>
-              {activeTab === 'activity' && <View style={styles.tabIndicator} />}
+              <View style={[styles.tabIndicator, activeTab !== 'activity' && styles.tabIndicatorHidden]} />
             </TouchableOpacity>
 
             <TouchableOpacity
               onPress={() => setActiveTab('settings')}
-              style={[styles.tabSegmentItem, activeTab === 'settings' && styles.tabSegmentItemActive]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === 'settings' }}
+              style={styles.tabSegmentItem}
             >
               <Text style={[styles.tabSegmentText, activeTab === 'settings' && styles.tabSegmentTextActive]}>
                 {t.tabSettings}
               </Text>
-              {activeTab === 'settings' && <View style={styles.tabIndicator} />}
+              <View style={[styles.tabIndicator, activeTab !== 'settings' && styles.tabIndicatorHidden]} />
             </TouchableOpacity>
           </View>
 
-          {/* 5. TAB CONTENT */}
           {activeTab === 'main' && (
             <View style={styles.tabContentContainer}>
-              {/* Member Since Section */}
-              <View style={styles.memberSinceContainer}>
+              <View style={styles.memberSinceCard}>
                 <Text style={styles.sectionHeaderLabel}>{t.memberSince}</Text>
                 <View style={styles.memberSinceRow}>
                   <View style={styles.memberIconCircle}>
-                    <Calendar size={14} color="#94A3B8" />
+                    <Calendar size={14} color={PALETTE.coralAccent} />
                   </View>
-                  <Text style={styles.memberSinceText}>{memberSince}</Text>
+                  <Text style={styles.memberSinceText}>{memberSince || '-'}</Text>
                 </View>
               </View>
 
-              {/* Section: Lagu Favorit (Pure Label Header + Horizontal Carousel) */}
               <View style={styles.favoriteSectionContainer}>
                 <View style={styles.favoriteHeaderRow}>
                   <Text style={styles.sectionHeaderLabel}>{t.likedSongs}</Text>
@@ -343,6 +311,7 @@ export const ProfileScreen: React.FC = () => {
 
                 {displayedSongs.length > 0 ? (
                   <ScrollView
+                    ref={songsHorizontalRef}
                     horizontal
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.favoriteCarouselContent}
@@ -354,47 +323,51 @@ export const ProfileScreen: React.FC = () => {
                           ? song.artwork
                           : song.id?.startsWith('yt_')
                           ? `https://i.ytimg.com/vi/${song.id.replace('yt_', '')}/hqdefault.jpg`
-                          : 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=500&q=80';
+                          : undefined;
 
                       return (
                         <TouchableOpacity
                           key={song.id}
-                          activeOpacity={0.75}
+                          activeOpacity={0.78}
                           onPressIn={() => PlayerManager.prewarmTrack(song)}
                           onPress={() => {
                             if (songIndex === displayedSongs.length - 1 && displayedSongs.length > 1) {
-                              // Rule: User tapped the LAST (10th) song:
-                              // Play this song, and randomize the subsequent favorites queue!
                               const otherFavorites = displayedSongs.filter((s) => s.id !== song.id);
                               const shuffledFavorites = [...otherFavorites].sort(() => 0.5 - Math.random());
-                              const randomizedQueue = [song, ...shuffledFavorites];
-                              playTrack(song, randomizedQueue, 'profile_favorites');
+                              playTrack(song, [song, ...shuffledFavorites], 'profile_favorites');
                             } else {
-                              // Rule: User tapped earlier in queue (songs 1..9):
-                              // Play strictly in sequential order matching favorites queue!
                               playTrack(song, displayedSongs, 'profile_favorites');
                             }
                             openNowPlaying();
                           }}
                           onLongPress={() => setSelectedMenuTrack(song)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Putar ${song.title} oleh ${song.artist}`}
                           style={styles.favoriteCarouselCard}
                         >
-                          <View style={styles.favoriteCardImageWrap}>
-                            <Image
-                              source={{
-                                uri: cardArtwork,
-                                cache: 'force-cache',
-                              }}
-                              style={styles.favoriteCardImage}
-                            />
-                            {/* Play overlay button on bottom right of artwork */}
+                          <View style={[styles.favoriteCardImageWrap, isCurrent && styles.favoriteCardActiveBorder]}>
+                            {cardArtwork ? (
+                              <Image
+                                source={{ uri: cardArtwork, cache: 'force-cache' }}
+                                style={styles.favoriteCardImage}
+                              />
+                            ) : (
+                              <View style={styles.favoriteCardFallback}>
+                                <ListMusic size={26} color={PALETTE.zincMuted} />
+                              </View>
+                            )}
                             <View
                               style={[
                                 styles.cardPlayBadge,
                                 isCurrent && isPlaying && styles.cardPlayBadgeActive,
                               ]}
                             >
-                              <Play size={11} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 1 }} />
+                              <Play
+                                size={11}
+                                color={isCurrent && isPlaying ? PALETTE.coralInk : PALETTE.textPrimary}
+                                fill={isCurrent && isPlaying ? PALETTE.coralInk : PALETTE.textPrimary}
+                                style={{ marginLeft: 1 }}
+                              />
                             </View>
                           </View>
                           <Text numberOfLines={1} style={styles.favoriteCardTitle}>
@@ -410,7 +383,7 @@ export const ProfileScreen: React.FC = () => {
                 ) : (
                   <View style={styles.emptyFavoriteCard}>
                     <Text style={styles.emptyFavoriteSubtitle}>
-                      Anda belum menambahkan lagu favorit
+                      Anda belum menyematkan lagu pilihan ke profil.
                     </Text>
                   </View>
                 )}
@@ -424,24 +397,24 @@ export const ProfileScreen: React.FC = () => {
 
               <View style={styles.statsGrid}>
                 <View style={styles.statBox}>
-                  <View style={[styles.statIconBadge, { backgroundColor: 'rgba(239, 68, 68, 0.2)' }]}>
-                    <Heart size={18} color="#EF4444" />
+                  <View style={styles.statIconBadge}>
+                    <Heart size={18} color={PALETTE.coralAccent} />
                   </View>
                   <Text style={styles.statValue}>{stats.likedCount}</Text>
                   <Text style={styles.statLabel}>{t.statLiked}</Text>
                 </View>
 
                 <View style={styles.statBox}>
-                  <View style={[styles.statIconBadge, { backgroundColor: 'rgba(124, 58, 237, 0.2)' }]}>
-                    <ListMusic size={18} color="#C4B5FD" />
+                  <View style={styles.statIconBadge}>
+                    <ListMusic size={18} color={PALETTE.coralAccent} />
                   </View>
                   <Text style={styles.statValue}>{stats.playlistCount}</Text>
                   <Text style={styles.statLabel}>{t.statPlaylists}</Text>
                 </View>
 
                 <View style={styles.statBox}>
-                  <View style={[styles.statIconBadge, { backgroundColor: 'rgba(59, 130, 246, 0.2)' }]}>
-                    <History size={18} color="#60A5FA" />
+                  <View style={styles.statIconBadge}>
+                    <History size={18} color={PALETTE.coralAccent} />
                   </View>
                   <Text style={styles.statValue}>{stats.playedHistoryCount}</Text>
                   <Text style={styles.statLabel}>{t.statHistory}</Text>
@@ -449,13 +422,14 @@ export const ProfileScreen: React.FC = () => {
               </View>
 
               <TouchableOpacity
-                style={[styles.discordCard, { marginTop: 14 }]}
-                activeOpacity={0.7}
+                style={[styles.surfaceCard, { marginTop: 14 }]}
+                activeOpacity={0.75}
                 onPress={() => navigation.navigate('Koleksi', { initialTab: 'playlists' })}
+                accessibilityRole="button"
               >
                 <View style={styles.cardRowBetween}>
                   <Text style={styles.cardTitle}>{t.managePlaylists}</Text>
-                  <ChevronRight size={18} color="#64748B" />
+                  <ChevronRight size={18} color={PALETTE.zincMuted} />
                 </View>
               </TouchableOpacity>
             </View>
@@ -463,24 +437,19 @@ export const ProfileScreen: React.FC = () => {
 
           {activeTab === 'settings' && (
             <View style={styles.tabContentContainer}>
-              {/* 1. Feature: Bahasa (Harus dipencet dulu baru bisa diubah) */}
               <Text style={styles.sectionHeaderLabel}>{t.langHeader}</Text>
               <TouchableOpacity
-                style={[styles.discordCard, styles.langPickerRow]}
+                style={[styles.surfaceCard, styles.langPickerRow]}
                 activeOpacity={0.75}
                 onPress={() => setIsLangModalOpen(true)}
+                accessibilityRole="button"
               >
                 <View style={styles.langLeft}>
-                  <View
-                    style={[
-                      styles.langIconCircle,
-                      { backgroundColor: 'rgba(124, 58, 237, 0.2)' },
-                    ]}
-                  >
-                    <Globe size={18} color={PALETTE.softHighlight} />
+                  <View style={styles.langIconCircle}>
+                    <Globe size={18} color={PALETTE.coralAccent} />
                   </View>
                   <View>
-                    <Text style={styles.cardTitle}>Bahasa</Text>
+                    <Text style={styles.cardTitle}>{t.langHeader}</Text>
                     <Text style={styles.langSubLabel}>
                       {settings.language === 'en' ? 'English (US)' : 'Bahasa Indonesia'}
                     </Text>
@@ -492,16 +461,15 @@ export const ProfileScreen: React.FC = () => {
                       {settings.language === 'en' ? 'EN' : 'ID'}
                     </Text>
                   </View>
-                  <ChevronRight size={18} color="#94A3B8" />
+                  <ChevronRight size={18} color={PALETTE.zincMuted} />
                 </View>
               </TouchableOpacity>
 
-              {/* 2. Audio & Playback Settings */}
               <Text style={[styles.sectionHeaderLabel, { marginTop: 18 }]}>
                 {t.playbackHeader}
               </Text>
 
-              <View style={styles.discordCard}>
+              <View style={styles.surfaceCard}>
                 <View style={styles.settingRow}>
                   <View style={styles.settingInfo}>
                     <Text style={styles.settingLabel}>{t.gaplessTitle}</Text>
@@ -510,8 +478,8 @@ export const ProfileScreen: React.FC = () => {
                   <Switch
                     value={settings.gaplessPlayback}
                     onValueChange={(val) => updateSetting('gaplessPlayback', val)}
-                    trackColor={{ false: '#26203B', true: PALETTE.primary }}
-                    thumbColor={settings.gaplessPlayback ? PALETTE.softHighlight : '#64748B'}
+                    trackColor={{ false: '#27272A', true: PALETTE.coralAccent }}
+                    thumbColor={settings.gaplessPlayback ? PALETTE.coralInk : '#A1A1AA'}
                   />
                 </View>
 
@@ -523,8 +491,8 @@ export const ProfileScreen: React.FC = () => {
                   <Switch
                     value={settings.audioCaching}
                     onValueChange={(val) => updateSetting('audioCaching', val)}
-                    trackColor={{ false: '#26203B', true: PALETTE.primary }}
-                    thumbColor={settings.audioCaching ? PALETTE.softHighlight : '#64748B'}
+                    trackColor={{ false: '#27272A', true: PALETTE.coralAccent }}
+                    thumbColor={settings.audioCaching ? PALETTE.coralInk : '#A1A1AA'}
                   />
                 </View>
               </View>
@@ -533,7 +501,7 @@ export const ProfileScreen: React.FC = () => {
         </View>
       </ScrollView>
 
-      {/* 6. EDIT PROFILE MODAL - FULL SCREEN OVERLAY ("Full Timpa Layar") */}
+      {/* Edit Profile Modal */}
       <Modal
         visible={isEditModalOpen}
         animationType="slide"
@@ -542,15 +510,15 @@ export const ProfileScreen: React.FC = () => {
         onRequestClose={() => setIsEditModalOpen(false)}
       >
         <View style={[styles.editFullScreenRoot, { paddingTop: topInset }]}>
-          {/* Snug Full-Screen Top Header */}
           <View style={styles.editFullScreenHeader}>
             <TouchableOpacity
               onPress={() => setIsEditModalOpen(false)}
               style={styles.editBackBtn}
               activeOpacity={0.7}
+              accessibilityRole="button"
               accessibilityLabel="Kembali"
             >
-              <ChevronLeft size={22} color="#FFFFFF" />
+              <ChevronLeft size={22} color={PALETTE.textPrimary} />
             </TouchableOpacity>
 
             <Text style={styles.editFullScreenTitle}>{t.editProfileTitle}</Text>
@@ -558,7 +526,8 @@ export const ProfileScreen: React.FC = () => {
             <TouchableOpacity
               onPress={handleSaveProfile}
               style={styles.editHeaderSaveBtn}
-              activeOpacity={0.8}
+              activeOpacity={0.82}
+              accessibilityRole="button"
             >
               <Text style={styles.editHeaderSaveBtnText}>{t.saveQuick}</Text>
             </TouchableOpacity>
@@ -568,14 +537,12 @@ export const ProfileScreen: React.FC = () => {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.editFullScreenScroll}
           >
-            {/* 1. Banner Section (Paling Atas) */}
             <Text style={[styles.inputLabel, { marginTop: 4 }]}>{t.bannerSection}</Text>
 
-            {/* Live 16:9 Banner Preview */}
             <View
               style={[
                 styles.modalBannerPreview,
-                { backgroundColor: editBannerColor },
+                { backgroundColor: editBannerColor || PALETTE.editorialSurface },
               ]}
             >
               {bannerImageUri && (
@@ -602,22 +569,24 @@ export const ProfileScreen: React.FC = () => {
                     { backgroundColor: color },
                     editBannerColor === color && !bannerImageUri && styles.colorDotSelected,
                   ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Pilih warna banner ${color}`}
                 >
                   {editBannerColor === color && !bannerImageUri && (
-                    <Check size={14} color="#FFFFFF" strokeWidth={3} />
+                    <Check size={14} color={color === '#FB6739' ? PALETTE.coralInk : '#FFFFFF'} strokeWidth={3} />
                   )}
                 </TouchableOpacity>
               ))}
             </View>
 
-            {/* Banner from Gallery */}
             <View style={styles.bannerGalleryRow}>
               <TouchableOpacity
                 onPress={handlePickBanner}
                 style={styles.pickBannerBtn}
-                activeOpacity={0.7}
+                activeOpacity={0.75}
+                accessibilityRole="button"
               >
-                <ImagePlus size={16} color="#FFFFFF" />
+                <ImagePlus size={16} color={PALETTE.textPrimary} />
                 <Text style={styles.pickBannerBtnText}>
                   {bannerImageUri ? t.changeBannerBtn : t.pickBannerBtn}
                 </Text>
@@ -627,14 +596,15 @@ export const ProfileScreen: React.FC = () => {
                 <TouchableOpacity
                   onPress={handleRemoveBanner}
                   style={styles.removeBannerBtn}
-                  activeOpacity={0.7}
+                  activeOpacity={0.75}
+                  accessibilityRole="button"
+                  accessibilityLabel="Hapus banner"
                 >
-                  <Trash2 size={16} color="#EF4444" />
+                  <Trash2 size={16} color="#FCA5A5" />
                 </TouchableOpacity>
               )}
             </View>
 
-            {/* 2. Photo Avatar Edit Section */}
             <Text style={styles.inputLabel}>{t.avatarSection}</Text>
             <View style={styles.editAvatarRow}>
               <View style={styles.editAvatarPreviewCircle}>
@@ -642,7 +612,7 @@ export const ProfileScreen: React.FC = () => {
                   <Image source={{ uri: photoUri }} style={styles.avatarImage} />
                 ) : (
                   <View style={styles.avatarPlaceholder}>
-                    <User size={32} color={PALETTE.softHighlight} />
+                    <User size={30} color={PALETTE.zincSoft} />
                   </View>
                 )}
               </View>
@@ -651,9 +621,10 @@ export const ProfileScreen: React.FC = () => {
                 <TouchableOpacity
                   onPress={pickAndSaveProfilePhoto}
                   style={styles.pickAvatarBtn}
-                  activeOpacity={0.7}
+                  activeOpacity={0.75}
+                  accessibilityRole="button"
                 >
-                  <Camera size={15} color="#FFFFFF" />
+                  <Camera size={15} color={PALETTE.textPrimary} />
                   <Text style={styles.pickAvatarBtnText}>
                     {photoUri ? t.pickAvatarBtn : t.chooseAvatarBtn}
                   </Text>
@@ -663,33 +634,32 @@ export const ProfileScreen: React.FC = () => {
                   <TouchableOpacity
                     onPress={removeProfilePhoto}
                     style={styles.removeAvatarBtn}
-                    activeOpacity={0.7}
+                    activeOpacity={0.75}
+                    accessibilityRole="button"
                   >
-                    <Trash2 size={15} color="#EF4444" />
+                    <Trash2 size={15} color="#FCA5A5" />
                     <Text style={styles.removeAvatarBtnText}>{t.removeAvatarBtn}</Text>
                   </TouchableOpacity>
                 )}
               </View>
             </View>
 
-            {/* 3. Username Input */}
             <Text style={styles.inputLabel}>{t.usernameLabel}</Text>
             <TextInput
               value={editName}
               onChangeText={setEditName}
               placeholder={t.usernamePlaceholder}
-              placeholderTextColor="#64748B"
+              placeholderTextColor={PALETTE.zincMuted}
               style={styles.textInput}
               maxLength={30}
             />
 
-            {/* 4. Bio Input */}
             <Text style={styles.inputLabel}>{t.bioLabel}</Text>
             <TextInput
               value={editBio}
               onChangeText={setEditBio}
               placeholder={t.bioPlaceholder}
-              placeholderTextColor="#64748B"
+              placeholderTextColor={PALETTE.zincMuted}
               style={[styles.textInput, styles.textArea]}
               multiline
               numberOfLines={3}
@@ -699,7 +669,7 @@ export const ProfileScreen: React.FC = () => {
         </View>
       </Modal>
 
-      {/* 7. LANGUAGE SELECTION MODAL */}
+      {/* Language Selection Modal */}
       <Modal
         visible={isLangModalOpen}
         animationType="fade"
@@ -715,12 +685,16 @@ export const ProfileScreen: React.FC = () => {
           <View style={styles.langModalCard}>
             <View style={styles.langModalHeader}>
               <Text style={styles.langModalTitle}>{t.selectLangTitle}</Text>
-              <TouchableOpacity onPress={() => setIsLangModalOpen(false)}>
-                <X size={18} color="#FFFFFF" />
+              <TouchableOpacity
+                onPress={() => setIsLangModalOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Tutup pilihan bahasa"
+                style={styles.langCloseBtn}
+              >
+                <X size={18} color={PALETTE.textPrimary} />
               </TouchableOpacity>
             </View>
 
-            {/* Opsi 1: Bahasa Indonesia */}
             <TouchableOpacity
               style={[
                 styles.langOptionItem,
@@ -730,10 +704,13 @@ export const ProfileScreen: React.FC = () => {
                 updateSetting('language', 'id');
                 setIsLangModalOpen(false);
               }}
-              activeOpacity={0.7}
+              activeOpacity={0.75}
+              accessibilityRole="button"
             >
               <View style={styles.langOptionRow}>
-                <Text style={styles.flagEmoji}>🇮🇩</Text>
+                <View style={styles.langCodeChip}>
+                  <Text style={styles.langCodeChipText}>ID</Text>
+                </View>
                 <View>
                   <Text style={styles.langOptionText}>Bahasa Indonesia</Text>
                   <Text style={styles.langOptionSub}>Indonesia (ID)</Text>
@@ -741,12 +718,11 @@ export const ProfileScreen: React.FC = () => {
               </View>
               {settings.language === 'id' && (
                 <View style={styles.langCheckBadge}>
-                  <Check size={14} color="#FFFFFF" strokeWidth={3} />
+                  <Check size={14} color={PALETTE.coralInk} strokeWidth={3} />
                 </View>
               )}
             </TouchableOpacity>
 
-            {/* Opsi 2: English */}
             <TouchableOpacity
               style={[
                 styles.langOptionItem,
@@ -756,10 +732,13 @@ export const ProfileScreen: React.FC = () => {
                 updateSetting('language', 'en');
                 setIsLangModalOpen(false);
               }}
-              activeOpacity={0.7}
+              activeOpacity={0.75}
+              accessibilityRole="button"
             >
               <View style={styles.langOptionRow}>
-                <Text style={styles.flagEmoji}>🇺🇸</Text>
+                <View style={styles.langCodeChip}>
+                  <Text style={styles.langCodeChipText}>EN</Text>
+                </View>
                 <View>
                   <Text style={styles.langOptionText}>English</Text>
                   <Text style={styles.langOptionSub}>English (US)</Text>
@@ -767,14 +746,14 @@ export const ProfileScreen: React.FC = () => {
               </View>
               {settings.language === 'en' && (
                 <View style={styles.langCheckBadge}>
-                  <Check size={14} color="#FFFFFF" strokeWidth={3} />
+                  <Check size={14} color={PALETTE.coralInk} strokeWidth={3} />
                 </View>
               )}
             </TouchableOpacity>
           </View>
         </View>
       </Modal>
-      {/* 8. TRACK MENU MODAL (For 3-dots actions on profile songs) */}
+
       <TrackMenuModal
         track={selectedMenuTrack}
         visible={Boolean(selectedMenuTrack)}
@@ -783,6 +762,7 @@ export const ProfileScreen: React.FC = () => {
           refreshProfileSongs();
         }}
       />
+      </FocusTransitionView>
     </View>
   );
 };
@@ -790,16 +770,18 @@ export const ProfileScreen: React.FC = () => {
 const styles = StyleSheet.create({
   screenRoot: {
     flex: 1,
-    backgroundColor: '#0F0D17',
+    backgroundColor: PALETTE.base,
   },
   scrollContent: {
-    paddingBottom: 130,
+    paddingBottom: 144,
   },
   bannerContainer: {
     width: '100%',
     aspectRatio: 16 / 9,
     position: 'relative',
     overflow: 'hidden',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: PALETTE.hairlineBorder,
   },
   bannerImage: {
     width: '100%',
@@ -808,45 +790,39 @@ const styles = StyleSheet.create({
   modalBannerPreview: {
     width: '100%',
     aspectRatio: 16 / 9,
-    borderRadius: 14,
+    borderRadius: 12,
     overflow: 'hidden',
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
+    borderColor: PALETTE.hairlineBorder,
     position: 'relative',
   },
   bannerRatioBadge: {
     position: 'absolute',
     top: 8,
     right: 8,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    backgroundColor: 'rgba(9, 8, 13, 0.78)',
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 8,
+    borderRadius: 6,
   },
   bannerRatioText: {
-    color: '#FFFFFF',
-    fontSize: 10,
+    color: PALETTE.textPrimary,
+    fontSize: 10.5,
     fontWeight: '700',
-    letterSpacing: 0.5,
   },
   bannerPencilBtn: {
     position: 'absolute',
     top: 12,
     right: 14,
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(9, 8, 13, 0.72)',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.22)',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.35,
-    shadowRadius: 5,
-    elevation: 4,
     zIndex: 10,
   },
   avatarRow: {
@@ -857,16 +833,16 @@ const styles = StyleSheet.create({
   },
   avatarWrapper: {
     position: 'relative',
-    width: 86,
-    height: 86,
+    width: 88,
+    height: 88,
   },
   avatarCircle: {
-    width: 86,
-    height: 86,
-    borderRadius: 43,
-    backgroundColor: '#1E1B2E',
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: PALETTE.editorialSurface,
     borderWidth: 4,
-    borderColor: '#0F0D17',
+    borderColor: PALETTE.base,
     overflow: 'hidden',
   },
   avatarImage: {
@@ -878,7 +854,7 @@ const styles = StyleSheet.create({
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1E1B2E',
+    backgroundColor: PALETTE.editorialSurface,
   },
   profileInfoSection: {
     paddingHorizontal: 18,
@@ -890,116 +866,112 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   crownBadgeContainer: {
-    backgroundColor: 'rgba(255, 215, 0, 0.15)',
+    backgroundColor: 'rgba(255, 215, 0, 0.14)',
     paddingHorizontal: 7,
     paddingVertical: 3,
-    borderRadius: 10,
+    borderRadius: 8,
     borderWidth: 1,
-    borderColor: 'rgba(255, 215, 0, 0.4)',
+    borderColor: 'rgba(255, 215, 0, 0.35)',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#FFD700',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.6,
-    shadowRadius: 6,
-    elevation: 3,
   },
   displayName: {
     fontSize: 24,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: PALETTE.textPrimary,
     letterSpacing: -0.4,
   },
   bioText: {
     fontSize: 13.5,
-    color: '#CBD5E1',
+    color: PALETTE.zincSoft,
     marginTop: 6,
-    lineHeight: 18,
+    lineHeight: 19,
   },
   tabsSegment: {
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: 18,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+    gap: 24,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: PALETTE.hairlineBorder,
   },
   tabSegmentItem: {
-    paddingVertical: 10,
-    marginRight: 24,
-    position: 'relative',
+    minHeight: 44,
+    justifyContent: 'flex-end',
   },
-  tabSegmentItemActive: {},
   tabSegmentText: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '600',
-    color: '#64748B',
+    color: PALETTE.zincMuted,
+    paddingBottom: 10,
   },
   tabSegmentTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '700',
+    color: PALETTE.textPrimary,
+    fontWeight: '800',
   },
   tabIndicator: {
-    position: 'absolute',
-    bottom: -1,
-    left: 0,
-    right: 0,
-    height: 2.5,
-    backgroundColor: '#5865F2',
+    height: 3,
+    backgroundColor: PALETTE.coralAccent,
     borderRadius: 2,
   },
-  tabContentContainer: {
-    marginTop: 16,
+  tabIndicatorHidden: {
+    backgroundColor: 'transparent',
   },
-  discordCard: {
-    backgroundColor: '#171424',
-    borderRadius: 16,
+  tabContentContainer: {
+    marginTop: 18,
+  },
+  surfaceCard: {
+    backgroundColor: PALETTE.editorialSurface,
+    borderRadius: 14,
     padding: 14,
     marginBottom: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: PALETTE.hairlineBorder,
   },
   cardRowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    minHeight: 28,
   },
   cardTitle: {
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '700',
-    color: '#F8FAFC',
+    color: PALETTE.textPrimary,
   },
-  memberSinceContainer: {
-    marginBottom: 14,
-    paddingHorizontal: 4,
+  memberSinceCard: {
+    backgroundColor: PALETTE.editorialSurface,
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: PALETTE.hairlineBorder,
   },
   sectionHeaderLabel: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '700',
-    color: '#64748B',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    color: PALETTE.zincMuted,
     marginBottom: 8,
   },
   memberSinceRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
   memberIconCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: '#1E1B2E',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(251, 103, 57, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   memberSinceText: {
-    fontSize: 13,
-    color: '#E2E8F0',
+    fontSize: 13.5,
+    color: PALETTE.textPrimary,
     fontWeight: '600',
   },
   favoriteSectionContainer: {
-    marginTop: 18,
+    marginTop: 20,
     marginBottom: 8,
     width: '100%',
   },
@@ -1007,132 +979,82 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 10,
-    paddingHorizontal: 2,
-  },
-  seeAllBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-  },
-  seeAllText: {
-    fontSize: 12,
-    color: '#A78BFA',
-    fontWeight: '600',
+    marginBottom: 4,
   },
   favoriteCarouselContent: {
     gap: 12,
-    paddingRight: 24,
+    paddingRight: 20,
     paddingBottom: 4,
   },
   favoriteCarouselCard: {
-    width: 108,
+    width: 112,
   },
   favoriteCardImageWrap: {
-    width: 108,
-    height: 108,
-    borderRadius: 14,
+    width: 112,
+    height: 112,
+    borderRadius: 12,
     overflow: 'hidden',
     position: 'relative',
-    backgroundColor: '#1A162B',
+    backgroundColor: PALETTE.editorialSurface,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: PALETTE.hairlineBorder,
+  },
+  favoriteCardActiveBorder: {
+    borderColor: PALETTE.coralAccent,
+    borderWidth: 1.5,
   },
   favoriteCardImage: {
     width: '100%',
     height: '100%',
-    borderRadius: 14,
+  },
+  favoriteCardFallback: {
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: PALETTE.editorialSurface,
   },
   cardPlayBadge: {
     position: 'absolute',
     bottom: 6,
     right: 6,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(9, 8, 13, 0.78)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   cardPlayBadgeActive: {
-    backgroundColor: '#7C3AED',
-  },
-  cardRemoveBtn: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    zIndex: 5,
-  },
-  clearProfileHeaderBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.3)',
-  },
-  clearProfileHeaderText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#F87171',
+    backgroundColor: PALETTE.coralAccent,
   },
   favoriteCardTitle: {
-    color: '#F8FAFC',
+    color: PALETTE.textPrimary,
     fontSize: 13,
     fontWeight: '700',
     marginTop: 6,
   },
   favoriteCardArtist: {
-    color: '#94A3B8',
-    fontSize: 11,
+    color: PALETTE.zincMuted,
+    fontSize: 11.5,
     fontWeight: '500',
     marginTop: 2,
   },
   emptyFavoriteCard: {
-    backgroundColor: '#161324',
-    borderRadius: 12,
+    backgroundColor: PALETTE.editorialSurface,
+    borderRadius: 14,
     paddingVertical: 18,
     paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: PALETTE.hairlineBorder,
   },
   emptyFavoriteSubtitle: {
-    color: '#94A3B8',
+    color: PALETTE.zincMuted,
     fontSize: 13,
     fontWeight: '500',
     textAlign: 'center',
-  },
-  cardRightGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  countBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-    gap: 5,
-  },
-  countBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#FCA5A5',
   },
   statsGrid: {
     flexDirection: 'row',
@@ -1140,34 +1062,35 @@ const styles = StyleSheet.create({
   },
   statBox: {
     flex: 1,
-    backgroundColor: '#171424',
-    borderRadius: 16,
+    backgroundColor: PALETTE.editorialSurface,
+    borderRadius: 14,
     paddingVertical: 14,
     paddingHorizontal: 10,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: PALETTE.hairlineBorder,
   },
   statIconBadge: {
     width: 36,
     height: 36,
     borderRadius: 18,
+    backgroundColor: 'rgba(251, 103, 57, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 8,
   },
   statValue: {
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: PALETTE.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   statLabel: {
-    fontSize: 11,
-    color: '#94A3B8',
+    fontSize: 11.5,
+    color: PALETTE.zincMuted,
     marginTop: 2,
     textAlign: 'center',
   },
-  // Bahasa Picker Row
   langPickerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1180,15 +1103,16 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   langIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(251, 103, 57, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   langSubLabel: {
-    fontSize: 12,
-    color: '#94A3B8',
+    fontSize: 12.5,
+    color: PALETTE.zincMuted,
     marginTop: 2,
   },
   langRight: {
@@ -1198,86 +1122,99 @@ const styles = StyleSheet.create({
   },
   langBadge: {
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 8,
   },
   langBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: PALETTE.softHighlight,
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: PALETTE.coralAccent,
   },
-  // Language Selection Modal
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    backgroundColor: 'rgba(0, 0, 0, 0.78)',
     justifyContent: 'center',
   },
   langModalCard: {
-    backgroundColor: '#171424',
-    borderRadius: 20,
+    backgroundColor: PALETTE.editorialSurface,
+    borderRadius: 18,
     padding: 20,
     width: '88%',
     maxWidth: 360,
     alignSelf: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.5,
-    shadowRadius: 16,
-    elevation: 8,
+    borderColor: PALETTE.hairlineBorder,
   },
   langModalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   langModalTitle: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: PALETTE.textPrimary,
+  },
+  langCloseBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
   },
   langOptionItem: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 12,
+    minHeight: 54,
+    paddingVertical: 10,
     paddingHorizontal: 14,
     borderRadius: 12,
     marginBottom: 8,
-    borderWidth: 1.2,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+    borderWidth: 1,
+    borderColor: PALETTE.hairlineBorder,
+    backgroundColor: PALETTE.base,
   },
   langOptionItemActive: {
-    backgroundColor: 'rgba(124, 58, 237, 0.18)',
-    borderColor: PALETTE.primary,
+    backgroundColor: 'rgba(251, 103, 57, 0.12)',
+    borderColor: PALETTE.coralAccent,
   },
   langOptionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
   },
-  flagEmoji: {
-    fontSize: 22,
+  langCodeChip: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    backgroundColor: PALETTE.editorialSurface,
+    borderWidth: 1,
+    borderColor: PALETTE.hairlineBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  langCodeChipText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: PALETTE.textPrimary,
   },
   langOptionText: {
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: PALETTE.textPrimary,
   },
   langOptionSub: {
-    fontSize: 11.5,
-    color: '#94A3B8',
+    fontSize: 12,
+    color: PALETTE.zincMuted,
     marginTop: 1,
   },
   langCheckBadge: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: PALETTE.primary,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: PALETTE.coralAccent,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1285,61 +1222,63 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    minHeight: 52,
     paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: PALETTE.hairlineBorder,
   },
   settingInfo: {
     flex: 1,
     marginRight: 12,
   },
   settingLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#F8FAFC',
+    fontSize: 14,
+    fontWeight: '700',
+    color: PALETTE.textPrimary,
   },
   settingDesc: {
-    fontSize: 11,
-    color: '#94A3B8',
+    fontSize: 12,
+    color: PALETTE.zincMuted,
     marginTop: 2,
   },
-  // Full Screen Edit Profile Modal Styles ("Full Timpa Layar")
   editFullScreenRoot: {
     flex: 1,
-    backgroundColor: '#0F0D17',
+    backgroundColor: PALETTE.base,
   },
   editFullScreenHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingBottom: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: PALETTE.hairlineBorder,
   },
   editBackBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: PALETTE.editorialSurface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   editFullScreenTitle: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: PALETTE.textPrimary,
   },
   editHeaderSaveBtn: {
-    backgroundColor: '#5865F2',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 18,
+    backgroundColor: PALETTE.coralAccent,
+    minHeight: 40,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   editHeaderSaveBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
+    color: PALETTE.coralInk,
+    fontSize: 13.5,
+    fontWeight: '800',
   },
   editFullScreenScroll: {
     padding: 20,
@@ -1356,9 +1295,9 @@ const styles = StyleSheet.create({
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: '#1E1B2E',
-    borderWidth: 2,
-    borderColor: '#332E47',
+    backgroundColor: PALETTE.editorialSurface,
+    borderWidth: 1.5,
+    borderColor: PALETTE.hairlineBorder,
     overflow: 'hidden',
   },
   editAvatarActions: {
@@ -1369,63 +1308,61 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1E1B2E',
-    paddingVertical: 10,
+    backgroundColor: PALETTE.editorialSurface,
+    minHeight: 44,
     paddingHorizontal: 14,
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
+    borderColor: PALETTE.hairlineBorder,
     gap: 6,
   },
   pickAvatarBtnText: {
-    color: '#FFFFFF',
-    fontSize: 12.5,
+    color: PALETTE.textPrimary,
+    fontSize: 13,
     fontWeight: '600',
   },
   removeAvatarBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
-    paddingVertical: 8,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    minHeight: 44,
     paddingHorizontal: 14,
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.25)',
+    borderColor: 'rgba(239, 68, 68, 0.3)',
     gap: 6,
   },
   removeAvatarBtnText: {
-    color: '#EF4444',
-    fontSize: 12,
-    fontWeight: '600',
+    color: '#FCA5A5',
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   inputLabel: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '700',
-    color: '#94A3B8',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    color: PALETTE.zincMuted,
     marginBottom: 8,
     marginTop: 14,
   },
   bannerColorRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
-    marginBottom: 8,
+    gap: 12,
+    marginBottom: 10,
   },
   colorDot: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: 'transparent',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.15)',
   },
   colorDotSelected: {
     borderColor: '#FFFFFF',
-    transform: [{ scale: 1.1 }],
+    borderWidth: 2,
   },
   bannerGalleryRow: {
     flexDirection: 'row',
@@ -1437,57 +1374,41 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1E1B2E',
-    paddingVertical: 11,
-    borderRadius: 12,
+    backgroundColor: PALETTE.editorialSurface,
+    minHeight: 44,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
+    borderColor: PALETTE.hairlineBorder,
     gap: 8,
   },
   pickBannerBtnText: {
-    color: '#FFFFFF',
-    fontSize: 12.5,
+    color: PALETTE.textPrimary,
+    fontSize: 13,
     fontWeight: '600',
   },
   removeBannerBtn: {
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    minWidth: 44,
+    minHeight: 44,
     paddingHorizontal: 14,
-    borderRadius: 12,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: 'rgba(239, 68, 68, 0.3)',
   },
   textInput: {
-    backgroundColor: '#1E1B2E',
+    backgroundColor: PALETTE.editorialSurface,
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    color: '#FFFFFF',
+    color: PALETTE.textPrimary,
     fontSize: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.10)',
+    borderColor: PALETTE.hairlineBorder,
   },
   textArea: {
-    height: 80,
+    height: 84,
     textAlignVertical: 'top',
-  },
-  saveProfileBtn: {
-    backgroundColor: '#5865F2',
-    paddingVertical: 14,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 26,
-    shadowColor: '#5865F2',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 10,
-    elevation: 5,
-  },
-  saveProfileBtnText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '700',
   },
 });

@@ -10,9 +10,9 @@ const DB_NAME = 'vemodra_local.db';
 export const normalizeStoredUrl = (url?: string | null): string => {
   if (!url || typeof url !== 'string') return '';
   if (url.startsWith('file://')) return url;
-  if (url.includes('/api/stream')) {
-    return `https://vemodra.web.id${url.substring(url.indexOf('/api/stream'))}`;
-  }
+  // Old versions stored server-side stream URLs. On-device playback resolves
+  // from the track id instead, so those legacy URLs are intentionally dropped.
+  if (url.includes('/api/stream')) return '';
   return url;
 };
 
@@ -126,24 +126,16 @@ const initDatabase = async (db: SQLite.SQLiteDatabase): Promise<void> => {
     CREATE INDEX IF NOT EXISTS idx_playlist_tracks_pos ON playlist_tracks (playlist_id, position ASC);
   `);
 
-  // Self-healing database migration: Fix any legacy domain URLs from past APK versions
+  // Self-healing database migration: drop legacy server-side stream URLs.
+  // Playback now resolves audio on-device from the track id, so these old
+  // `https://<server>/api/stream?...` values are useless and must not point at
+  // a VPS anymore.
   try {
     await db.execAsync(`
-      UPDATE playlist_tracks 
-      SET url = 'https://vemodra.web.id' || substr(url, instr(url, '/api/stream'))
-      WHERE url LIKE '%/api/stream%' AND url NOT LIKE 'https://vemodra.web.id%';
-
-      UPDATE liked_songs 
-      SET url = 'https://vemodra.web.id' || substr(url, instr(url, '/api/stream'))
-      WHERE url LIKE '%/api/stream%' AND url NOT LIKE 'https://vemodra.web.id%';
-
-      UPDATE profile_songs 
-      SET url = 'https://vemodra.web.id' || substr(url, instr(url, '/api/stream'))
-      WHERE url LIKE '%/api/stream%' AND url NOT LIKE 'https://vemodra.web.id%';
-
-      UPDATE playback_history 
-      SET url = 'https://vemodra.web.id' || substr(url, instr(url, '/api/stream'))
-      WHERE url LIKE '%/api/stream%' AND url NOT LIKE 'https://vemodra.web.id%';
+      UPDATE playlist_tracks SET url = '' WHERE url LIKE '%/api/stream%';
+      UPDATE liked_songs SET url = '' WHERE url LIKE '%/api/stream%';
+      UPDATE profile_songs SET url = '' WHERE url LIKE '%/api/stream%';
+      UPDATE playback_history SET url = '' WHERE url LIKE '%/api/stream%';
     `);
   } catch (migErr) {
     console.warn('[Database Migration] Legacy URL migration warning:', migErr);
@@ -314,8 +306,9 @@ export const DatabaseService = {
   async getProfileSongs(): Promise<Track[]> {
     // 1. Check synchronous fast MMKV cache first
     const mmkvSongs = MMKVService.getObject<Track[]>('profile_songs_list', []) || [];
-    if (Array.isArray(mmkvSongs) && mmkvSongs.length > 0) {
-      return mmkvSongs.slice(0, MAX_PROFILE_SONGS);
+    const isInitialized = MMKVService.getBoolean('profile_songs_initialized', false);
+    if ((Array.isArray(mmkvSongs) && mmkvSongs.length > 0) || isInitialized) {
+      return (Array.isArray(mmkvSongs) ? mmkvSongs : []).slice(0, MAX_PROFILE_SONGS);
     }
 
     // 2. Fallback to SQLite
@@ -411,6 +404,7 @@ export const DatabaseService = {
     // Save to MMKV immediately (newest first)
     const updatedMmkv = [track, ...mmkvSongs].slice(0, MAX_PROFILE_SONGS);
     MMKVService.setObject('profile_songs_list', updatedMmkv);
+    MMKVService.setBoolean('profile_songs_initialized', true);
 
     // 2. Persist to SQLite
     try {
@@ -457,30 +451,32 @@ export const DatabaseService = {
     const cleanTitle = (title || '').toLowerCase().trim();
     const cleanArtist = (artist || '').toLowerCase().trim();
 
-    // 1. Remove from MMKV
+    // 1. Remove from MMKV and mark initialized so empty list never falls back to old rows
     const mmkvSongs = MMKVService.getObject<Track[]>('profile_songs_list', []) || [];
     const filtered = mmkvSongs.filter((s) => {
-      if (s.id === trackId || s.id === altId) return false;
+      const sRawId = (s.id || '').replace(/^yt_/, '');
+      if (s.id === trackId || s.id === altId || sRawId === rawId) return false;
       if (
         cleanTitle &&
         cleanArtist &&
-        s.title.toLowerCase().trim() === cleanTitle &&
-        s.artist.toLowerCase().trim() === cleanArtist
+        (s.title || '').toLowerCase().trim() === cleanTitle &&
+        (s.artist || '').toLowerCase().trim() === cleanArtist
       ) {
         return false;
       }
       return true;
     });
     MMKVService.setObject('profile_songs_list', filtered);
+    MMKVService.setBoolean('profile_songs_initialized', true);
 
     // 2. Remove from SQLite
     try {
       const db = await getDatabase();
-      if (title && artist) {
+      if (cleanTitle && cleanArtist) {
         await db.runAsync(
-          `DELETE FROM profile_songs 
-           WHERE id = ? OR id = ? OR (LOWER(title) = LOWER(?) AND LOWER(artist) = LOWER(?))`,
-          [trackId, altId, title.trim(), artist.trim()]
+          `DELETE FROM profile_songs
+           WHERE id = ? OR id = ? OR (LOWER(TRIM(title)) = ? AND LOWER(TRIM(artist)) = ?)`,
+          [trackId, altId, cleanTitle, cleanArtist]
         );
       } else {
         await db.runAsync('DELETE FROM profile_songs WHERE id = ? OR id = ?', [trackId, altId]);

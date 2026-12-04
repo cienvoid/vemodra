@@ -23,20 +23,23 @@ const customDarkTheme = {
     card: '#09080D',
     border: 'transparent',
     text: '#F8FAFC',
-    primary: '#7C3AED',
+    primary: PALETTE.coralAccent,
   },
 };
 
 export const AppNavigator: React.FC = () => {
-  const miniPlayerBottomOffset = Platform.OS === 'ios' ? 98 : 88;
+  const miniPlayerBottomOffset = Platform.OS === 'ios' ? 98 : 90;
 
   return (
     <NavigationContainer theme={customDarkTheme}>
       <View style={styles.rootContainer}>
         <Tab.Navigator
+          detachInactiveScreens={false}
           tabBar={(props) => <IOSGlassTabBar {...props} />}
           screenOptions={{
             headerShown: false,
+            lazy: false,
+            freezeOnBlur: false,
             tabBarStyle: {
               position: 'absolute',
               backgroundColor: 'transparent',

@@ -22,6 +22,15 @@ export const PALETTE = {
   textMuted: '#94A3B8',
   textSubtle: '#64748B',
 
+  // Editorial brand tokens (derived from Vemodra logo: Obsidian + Coral-Orange)
+  editorialSurface: '#14121A',
+  hairlineBorder: 'rgba(255, 255, 255, 0.08)',
+  coralAccent: '#FB6739',
+  coralInk: '#09080D',
+  magentaAccent: '#C93556',
+  zincMuted: '#A1A1AA',
+  zincSoft: '#D4D4D8',
+
   // Glass overlay
   obsidianGlass: 'rgba(20, 17, 31, 0.88)',
   glassCard: 'rgba(20, 17, 31, 0.72)',

@@ -1,157 +1,168 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  Image,
   StyleSheet,
   Animated,
-  Dimensions,
   Easing,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import { LinearGradient } from 'expo-linear-gradient';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const LOGO_SIZE = Math.min(SCREEN_WIDTH * 0.36, 140);
+const CUTOFF_SECONDS = 5.75;
+const FALLBACK_EXIT_MS = 7500;
 
 interface AnimatedSplashScreenProps {
+  onStartReveal?: () => void;
   onFinish: () => void;
 }
 
-export const AnimatedSplashScreen: React.FC<AnimatedSplashScreenProps> = ({ onFinish }) => {
-  // Gradient background entrance animation (emerges from pure black)
-  const gradientOpacity = useRef(new Animated.Value(0)).current;
+/**
+ * Full-portrait pitch-black (#000000) opening screen for 9:16 openingapk.mp4
+ * followed by a two-stage veil dissolution into the main Home experience.
+ */
+export const AnimatedSplashScreen: React.FC<AnimatedSplashScreenProps> = ({
+  onStartReveal,
+  onFinish,
+}) => {
+  const curtainOpacity = useRef(new Animated.Value(0)).current;
+  const veilOpacity = useRef(new Animated.Value(1)).current;
+  const veilScale = useRef(new Animated.Value(1)).current;
+  const [isVideoCleared, setIsVideoCleared] = useState(false);
 
-  // Logo entrance animation
-  const logoOpacity = useRef(new Animated.Value(0)).current;
-  const logoScale = useRef(new Animated.Value(0.85)).current;
+  const hasExitedRef = useRef(false);
+  const hasStartedRef = useRef(false);
 
-  // Text entrance animation (delayed)
-  const textOpacity = useRef(new Animated.Value(0)).current;
-  const textTranslateY = useRef(new Animated.Value(10)).current;
+  const player = useVideoPlayer(require('../../../assets/openingapk.mp4'), (p) => {
+    p.loop = false;
+    p.muted = false;
+    p.volume = 1.0;
+    p.audioMixingMode = 'mixWithOthers';
+    p.timeUpdateEventInterval = 0.15;
+    p.play();
+  });
 
-  // Whole screen exit animation
-  const containerOpacity = useRef(new Animated.Value(1)).current;
+  const triggerExit = () => {
+    if (hasExitedRef.current) return;
+    hasExitedRef.current = true;
 
-  useEffect(() => {
-    // 1. Initial pure black blank pause (220ms), then bloom the gradient & logo
-    const startTimer = setTimeout(() => {
-      // Smooth fade-in of gradient background
-      Animated.timing(gradientOpacity, {
-        toValue: 1,
-        duration: 450,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }).start();
+    // Stage 1: Melt video softly into pure black curtain before unmounting SurfaceView
+    Animated.timing(curtainOpacity, {
+      toValue: 1,
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start(() => {
+      try {
+        player.pause();
+      } catch {}
+      setIsVideoCleared(true);
+      onStartReveal?.();
 
-      // Logo entrance: smooth fade-in & spring scale
+      // Stage 2: Smoothly dissolve the Obsidian veil to reveal Home rising in
       Animated.parallel([
-        Animated.timing(logoOpacity, {
-          toValue: 1,
-          duration: 500,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.spring(logoScale, {
-          toValue: 1,
-          friction: 7,
-          tension: 40,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }, 220);
-
-    // 2. Delayed text "Vemodra" entrance
-    const textTimer = setTimeout(() => {
-      Animated.parallel([
-        Animated.timing(textOpacity, {
-          toValue: 1,
-          duration: 450,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.timing(textTranslateY, {
+        Animated.timing(veilOpacity, {
           toValue: 0,
-          duration: 450,
+          duration: 520,
           easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }),
-      ]).start();
-    }, 600);
-
-    // 3. Smooth exit transition into the main app
-    const exitTimer = setTimeout(() => {
-      Animated.timing(containerOpacity, {
-        toValue: 0,
-        duration: 380,
-        easing: Easing.inOut(Easing.ease),
-        useNativeDriver: true,
-      }).start(() => {
+        Animated.timing(veilScale, {
+          toValue: 1.04,
+          duration: 520,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start(() => {
         onFinish();
       });
-    }, 1850);
+    });
+  };
+
+  useEffect(() => {
+    const statusSub = player.addListener('statusChange', ({ status }) => {
+      if (status === 'readyToPlay' && !hasStartedRef.current) {
+        hasStartedRef.current = true;
+        try {
+          player.play();
+        } catch {}
+      } else if (status === 'error') {
+        triggerExit();
+      }
+    });
+
+    const timeSub = player.addListener('timeUpdate', ({ currentTime }) => {
+      if (currentTime >= CUTOFF_SECONDS) {
+        triggerExit();
+      }
+    });
+
+    const endSub = player.addListener('playToEnd', () => {
+      triggerExit();
+    });
+
+    const progressWatcher = setInterval(() => {
+      if (hasExitedRef.current) return;
+      try {
+        if (player.currentTime >= CUTOFF_SECONDS) {
+          triggerExit();
+        }
+      } catch {}
+    }, 200);
+
+    const safetyTimer = setTimeout(() => {
+      triggerExit();
+    }, FALLBACK_EXIT_MS);
 
     return () => {
-      clearTimeout(startTimer);
-      clearTimeout(textTimer);
-      clearTimeout(exitTimer);
+      clearInterval(progressWatcher);
+      clearTimeout(safetyTimer);
+      statusSub.remove();
+      timeSub.remove();
+      endSub.remove();
     };
-  }, []);
+  }, [player]);
 
   return (
     <Animated.View
       style={[
         styles.overlayContainer,
         {
-          opacity: containerOpacity,
+          opacity: veilOpacity,
+          transform: [{ scale: veilScale }],
         },
       ]}
-      pointerEvents="auto"
+      pointerEvents={isVideoCleared ? 'none' : 'auto'}
     >
       <StatusBar style="light" />
 
-      {/* Gradient emerges smoothly over the pure black base */}
-      <Animated.View style={[StyleSheet.absoluteFill, { opacity: gradientOpacity }]}>
-        <LinearGradient
-          colors={['#241046', '#110B1D', '#09080D']}
-          locations={[0, 0.35, 1.0]}
-          start={{ x: 0.5, y: 0 }}
-          end={{ x: 0.5, y: 1 }}
-          style={styles.gradientRoot}
-        />
-      </Animated.View>
-
-      <View style={styles.contentCenter}>
-        {/* Logo APK */}
-        <Animated.View
-          style={[
-            styles.logoWrapper,
-            {
-              opacity: logoOpacity,
-              transform: [{ scale: logoScale }],
-            },
-          ]}
-        >
-          <Image
-            source={require('../../../assets/logo_transparent.png')}
-            style={styles.logoImage}
-            resizeMode="contain"
+      {!isVideoCleared && (
+        <>
+          <VideoView
+            player={player}
+            style={styles.fullPortraitVideo}
+            contentFit="contain"
+            nativeControls={false}
+            surfaceType="surfaceView"
           />
-        </Animated.View>
 
-        {/* Clean Text "Vemodra" */}
-        <Animated.View
-          style={[
-            styles.textWrapper,
-            {
-              opacity: textOpacity,
-              transform: [{ translateY: textTranslateY }],
-            },
-          ]}
-        >
-          <Text style={styles.brandTitle}>Vemodra</Text>
-        </Animated.View>
-      </View>
+          <LinearGradient
+            colors={['#000000', 'transparent']}
+            style={styles.topFeather}
+            pointerEvents="none"
+          />
+          <LinearGradient
+            colors={['transparent', '#000000']}
+            style={styles.bottomFeather}
+            pointerEvents="none"
+          />
+        </>
+      )}
+
+      {/* Stage-1 black curtain dissolves SurfaceView cleanly before Stage-2 veil fade */}
+      <Animated.View
+        style={[StyleSheet.absoluteFill, styles.blackCurtain, { opacity: curtainOpacity }]}
+        pointerEvents="none"
+      />
     </Animated.View>
   );
 };
@@ -168,33 +179,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  gradientRoot: {
-    flex: 1,
+  fullPortraitVideo: {
     width: '100%',
     height: '100%',
+    backgroundColor: '#000000',
   },
-  contentCenter: {
-    alignItems: 'center',
-    justifyContent: 'center',
+  topFeather: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 44,
   },
-  logoWrapper: {
-    width: LOGO_SIZE,
-    height: LOGO_SIZE,
-    alignItems: 'center',
-    justifyContent: 'center',
+  bottomFeather: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 44,
   },
-  logoImage: {
-    width: '100%',
-    height: '100%',
-  },
-  textWrapper: {
-    alignItems: 'center',
-    marginTop: 18,
-  },
-  brandTitle: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    letterSpacing: 2,
+  blackCurtain: {
+    backgroundColor: '#000000',
   },
 });

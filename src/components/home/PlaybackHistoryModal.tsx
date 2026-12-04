@@ -12,7 +12,7 @@ import {
   StatusBar,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { History, ChevronLeft, Trash2, Clock } from 'lucide-react-native';
+import { ChevronLeft, Trash2, Clock } from 'lucide-react-native';
 import { Track } from '../../types/music';
 import { DatabaseService } from '../../services/storage/database';
 import { TrackListItem } from '../player/TrackListItem';
@@ -85,19 +85,20 @@ export const PlaybackHistoryModal: React.FC<PlaybackHistoryModalProps> = ({
     <Modal
       visible={visible}
       animationType="slide"
-      transparent={true}
+      transparent={false}
       statusBarTranslucent={true}
       onRequestClose={onClose}
     >
       <View style={styles.modalRoot}>
-        <GradientBackground preset="midnightFade">
-          {/* Full Screen Header */}
-          <View style={[styles.header, { paddingTop: topInset + 4 }]}>
+        <GradientBackground preset="solid">
+          {/* Full Screen Obsidian Header */}
+          <View style={[styles.header, { paddingTop: topInset + 6 }]}>
             <View style={styles.headerLeft}>
               <TouchableOpacity
                 onPress={onClose}
                 style={styles.backBtn}
-                activeOpacity={0.7}
+                activeOpacity={0.75}
+                accessibilityRole="button"
                 accessibilityLabel="Kembali"
               >
                 <ChevronLeft size={22} color={PALETTE.textPrimary} />
@@ -116,10 +117,11 @@ export const PlaybackHistoryModal: React.FC<PlaybackHistoryModalProps> = ({
               <TouchableOpacity
                 onPress={handleClearHistory}
                 style={styles.clearBtn}
-                activeOpacity={0.7}
+                activeOpacity={0.75}
+                accessibilityRole="button"
                 accessibilityLabel="Hapus Riwayat"
               >
-                <Trash2 size={16} color="#F87171" />
+                <Trash2 size={17} color="#FCA5A5" />
               </TouchableOpacity>
             )}
           </View>
@@ -127,22 +129,22 @@ export const PlaybackHistoryModal: React.FC<PlaybackHistoryModalProps> = ({
           {/* Body Content */}
           {isLoading ? (
             <View style={styles.centered}>
-              <ActivityIndicator size="large" color={PALETTE.primary} />
+              <ActivityIndicator size="large" color={PALETTE.coralAccent} />
             </View>
           ) : historyTracks.length === 0 ? (
             <View style={styles.emptyContainer}>
               <View style={styles.emptyIconCircle}>
-                <Clock size={44} color={PALETTE.textMuted} />
+                <Clock size={40} color={PALETTE.coralAccent} />
               </View>
               <Text style={styles.emptyTitle}>Belum Ada Riwayat</Text>
               <Text style={styles.emptySubtitle}>
-                Lagu-lagu yang Anda dengarkan akan otomatis tercatat di sini.
+                Lagu yang kamu putar akan otomatis tercatat di sini.
               </Text>
             </View>
           ) : (
             <FlatList
               data={historyTracks}
-              keyExtractor={(item) => item.id}
+              keyExtractor={(item, idx) => `${item.id}_${idx}`}
               contentContainerStyle={styles.listContent}
               showsVerticalScrollIndicator={false}
               renderItem={({ item }) => {
@@ -175,20 +177,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingBottom: 12,
+    paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+    borderBottomColor: PALETTE.hairlineBorder,
+    backgroundColor: PALETTE.base,
   },
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
   backBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: PALETTE.editorialSurface,
+    borderWidth: 1,
+    borderColor: PALETTE.hairlineBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -204,31 +209,31 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   countBadge: {
-    backgroundColor: 'rgba(124, 58, 237, 0.25)',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    backgroundColor: 'rgba(251, 103, 57, 0.16)',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.3)',
+    borderColor: 'rgba(251, 103, 57, 0.38)',
   },
   countText: {
-    color: PALETTE.softHighlight,
-    fontSize: 11,
-    fontWeight: '700',
+    color: PALETTE.coralAccent,
+    fontSize: 11.5,
+    fontWeight: '800',
   },
   clearBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(239, 68, 68, 0.15)',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.3)',
+    borderColor: 'rgba(239, 68, 68, 0.32)',
   },
   listContent: {
     paddingHorizontal: 16,
-    paddingTop: 10,
+    paddingTop: 12,
     paddingBottom: 120,
   },
   centered: {
@@ -243,25 +248,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: 36,
   },
   emptyIconCircle: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: PALETTE.surface,
+    width: 74,
+    height: 74,
+    borderRadius: 37,
+    backgroundColor: PALETTE.editorialSurface,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 14,
+    marginBottom: 16,
     borderWidth: 1,
-    borderColor: PALETTE.surfaceBorder,
+    borderColor: PALETTE.hairlineBorder,
   },
   emptyTitle: {
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: '800',
     color: PALETTE.textPrimary,
     marginBottom: 6,
   },
   emptySubtitle: {
     fontSize: 14,
-    color: PALETTE.textMuted,
+    color: PALETTE.zincSoft,
     textAlign: 'center',
     lineHeight: 20,
   },

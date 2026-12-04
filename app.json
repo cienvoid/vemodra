@@ -2,7 +2,7 @@
   "expo": {
     "name": "Vemodra",
     "slug": "vemodra",
-    "version": "1.0.0",
+    "version": "1.2.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -79,7 +79,8 @@
           }
         }
       ],
-      "./plugins/withTaskCleanup"
+      "./plugins/withTaskCleanup",
+      "expo-video"
     ],
     "extra": {
       "eas": {

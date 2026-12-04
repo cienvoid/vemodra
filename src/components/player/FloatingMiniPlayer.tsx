@@ -2,7 +2,6 @@ import React, { useRef, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
-  Image,
   StyleSheet,
   Dimensions,
   Animated,
@@ -10,8 +9,9 @@ import {
   Easing,
   ActivityIndicator,
 } from 'react-native';
+import Image from '../common/ArtworkImage';
 import { Play, Pause, SkipForward, Music, X } from 'lucide-react-native';
-import { usePlayerStore } from '../../store/usePlayerStore';
+import { usePlayerStore, usePlaybackPosition } from '../../store/usePlayerStore';
 import { PALETTE } from '../../theme/colors';
 import { TactileButton } from '../common/TactileButton';
 
@@ -28,13 +28,14 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
     currentTrack,
     isPlaying,
     isLoadingTrack,
-    position,
-    duration,
     togglePlayPause,
     skipNext,
     openNowPlaying,
     dismissPlayer,
   } = usePlayerStore();
+  // Subscribe to the high-frequency progress stream directly so the thin
+  // progress line keeps ticking while the full-screen modal is closed.
+  const { position, duration } = usePlaybackPosition();
 
   const panY = useRef(new Animated.Value(60)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
@@ -215,7 +216,6 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
         style={styles.contentWrapper}
       >
         <View style={styles.innerRow}>
-          {/* Cover Artwork */}
           <View style={styles.artworkContainer}>
             {resolvedMiniArtwork ? (
               <Image
@@ -225,12 +225,11 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
               />
             ) : (
               <View style={styles.placeholderArtwork}>
-                <Music size={18} color={PALETTE.softHighlight} />
+                <Music size={18} color={PALETTE.coralAccent} />
               </View>
             )}
           </View>
 
-          {/* Song Info */}
           <View style={styles.textContainer}>
             <Text numberOfLines={1} style={styles.title}>
               {currentTrack.title}
@@ -240,29 +239,36 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
             </Text>
           </View>
 
-          {/* Action buttons */}
           <View style={styles.actionsContainer}>
-            <TactileButton onPress={togglePlayPause} style={styles.playBtn}>
+            <TactileButton
+              onPress={togglePlayPause}
+              style={styles.playBtn}
+              accessibilityLabel={isPlaying ? 'Jeda lagu' : 'Putar lagu'}
+            >
               {isLoadingTrack && !isPlaying ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <ActivityIndicator size="small" color={PALETTE.coralInk} />
               ) : isPlaying ? (
-                <Pause size={18} color="#FFFFFF" fill="#FFFFFF" />
+                <Pause size={18} color={PALETTE.coralInk} fill={PALETTE.coralInk} />
               ) : (
-                <Play size={18} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 2 }} />
+                <Play size={18} color={PALETTE.coralInk} fill={PALETTE.coralInk} style={{ marginLeft: 2 }} />
               )}
             </TactileButton>
 
-            <TactileButton onPress={skipNext} style={styles.iconBtn}>
+            <TactileButton
+              onPress={skipNext}
+              style={styles.iconBtn}
+              accessibilityLabel="Lagu berikutnya"
+            >
               <SkipForward size={20} color={PALETTE.textPrimary} />
             </TactileButton>
 
-            {/* Quick Dismiss Button (Smooth sinking & fade out) */}
             <TactileButton
               onPress={animateAndDismiss}
               style={styles.closeBtn}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              accessibilityLabel="Tutup pemutar mini"
             >
-              <X size={18} color={PALETTE.textMuted} />
+              <X size={18} color={PALETTE.zincMuted} />
             </TactileButton>
           </View>
         </View>
@@ -274,9 +280,9 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
 const styles = StyleSheet.create({
   container: {
     position: 'absolute',
-    left: 14,
-    right: 14,
-    backgroundColor: 'rgba(24, 18, 38, 0.95)',
+    left: 16,
+    right: 16,
+    backgroundColor: PALETTE.editorialSurface,
     borderRadius: 16,
     overflow: 'hidden',
     borderWidth: 1,
@@ -289,12 +295,12 @@ const styles = StyleSheet.create({
   },
   progressBarBackground: {
     height: 2.5,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     width: '100%',
   },
   progressBarFill: {
     height: '100%',
-    backgroundColor: PALETTE.softHighlight,
+    backgroundColor: PALETTE.coralAccent,
   },
   contentWrapper: {
     paddingVertical: 8,
@@ -309,7 +315,7 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 10,
     overflow: 'hidden',
-    backgroundColor: '#1E1B2E',
+    backgroundColor: '#1E1B28',
   },
   artwork: {
     width: '100%',
@@ -333,27 +339,32 @@ const styles = StyleSheet.create({
   },
   artist: {
     fontSize: 12,
-    color: PALETTE.textMuted,
+    color: PALETTE.zincMuted,
     marginTop: 2,
   },
   actionsContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 2,
   },
   playBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: PALETTE.primary,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: PALETTE.coralAccent,
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconBtn: {
-    padding: 6,
+    width: 40,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   closeBtn: {
-    padding: 6,
-    marginLeft: 2,
+    width: 40,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

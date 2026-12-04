@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,11 +7,15 @@ import {
   FlatList,
   Keyboard,
   ScrollView,
-  Image,
   TouchableOpacity,
   ActivityIndicator,
   Dimensions,
+  Platform,
+  StatusBar,
 } from 'react-native';
+import Image from '../components/common/ArtworkImage';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   Search,
   X,
@@ -23,8 +27,10 @@ import {
   CheckCircle2,
   Users,
   Layers,
+  AlertCircle,
 } from 'lucide-react-native';
 import { GradientBackground } from '../components/common/GradientBackground';
+import { FocusTransitionView } from '../components/common/FocusTransitionView';
 import { TrackListItem } from '../components/player/TrackListItem';
 import { TrackListSkeleton } from '../components/common/SkeletonLoader';
 import { TactileButton } from '../components/common/TactileButton';
@@ -42,47 +48,54 @@ import { Track } from '../types/music';
 import { PALETTE } from '../theme/colors';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const GENRE_CARD_WIDTH = (SCREEN_WIDTH - 32 - 12) / 2;
+const GENRE_CARD_WIDTH = (SCREEN_WIDTH - 36 - 10) / 2;
 
 interface GenreCategory {
   id: string;
   title: string;
   query: string;
-  color: string;
   subtitle: string;
 }
 
 const EXPLORE_GENRES: GenreCategory[] = [
-  { id: 'g_indo', title: 'Musik Indonesia', query: 'lagu indonesia hits pop', color: '#DC2626', subtitle: 'Populer Lokal' },
-  { id: 'g_new', title: 'Rilis Baru', query: 'lagu rilis baru trending', color: '#7C3AED', subtitle: 'Lagu Terkini' },
-  { id: 'g_kpop', title: 'K-Pop', query: 'kpop trending hits', color: '#EC4899', subtitle: 'Top Idols' },
-  { id: 'g_galau', title: 'Lagu Galau', query: 'lagu galau sedih indonesia', color: '#1E40AF', subtitle: 'Bikin Baper' },
-  { id: 'g_mobil', title: 'Untuk di Mobil', query: 'lagu enak buat nyetir di mobil', color: '#EA580C', subtitle: 'Roadtrip Enak' },
-  { id: 'g_indie', title: 'Indie', query: 'indie indonesia hits santai', color: '#059669', subtitle: 'Alternatif Santai' },
-  { id: 'g_mood', title: 'Mood Booster', query: 'mood booster upbeat happy songs', color: '#D97706', subtitle: 'Penyemangat Hari' },
-  { id: 'g_tidur', title: 'Tidur & Santai', query: 'lofi sleep chill acoustic relaxing', color: '#4338CA', subtitle: 'Rehat Tenang' },
-  { id: 'g_old', title: 'Lagu Old', query: 'lagu nostalgia 90an 2000an', color: '#B45309', subtitle: '90s & 2000s Hits' },
-  { id: 'g_jazz', title: 'Jazz', query: 'smooth jazz cafe instrumental', color: '#0F766E', subtitle: 'Kopi & Suasana' },
-  { id: 'g_cinta', title: 'Lagu Cinta', query: 'lagu romantis cinta baper', color: '#E11D48', subtitle: 'Manis & Romantis' },
-  { id: 'g_metal', title: 'Metal & Rock', query: 'metal rock hits metallica', color: '#334155', subtitle: 'Distorsi Tinggi' },
-  { id: 'g_anime', title: 'Anime & J-Pop', query: 'anime ost j-pop opening', color: '#8B5CF6', subtitle: 'Soundtrack Jepang' },
-  { id: 'g_gaming', title: 'Gaming & EDM', query: 'gaming edm nocopyright electronic', color: '#0891B2', subtitle: 'Elektronik & Beat' },
-  { id: 'g_klasik', title: 'Klasik & Akustik', query: 'classical piano acoustic instrumental', color: '#1E293B', subtitle: 'Akustik Lembut' },
-  { id: 'g_senja', title: 'Kopi & Senja', query: 'lagu kopi senja sore santai', color: '#854D0E', subtitle: 'Vibes Sore Santai' },
-  { id: 'g_hujan', title: 'Hujan & Syahdu', query: 'lagu hujan syahdu akustik', color: '#2563EB', subtitle: 'Teman Rintik Hujan' },
-  { id: 'g_workout', title: 'Workout & Olahraga', query: 'workout gym running high energy', color: '#4D7C0F', subtitle: 'Semangat Bergerak' },
+  { id: 'g_indo', title: 'Musik Indonesia', query: 'lagu indonesia hits pop', subtitle: 'Populer Lokal' },
+  { id: 'g_new', title: 'Rilis Baru', query: 'lagu rilis baru trending', subtitle: 'Lagu Terkini' },
+  { id: 'g_kpop', title: 'K-Pop', query: 'kpop trending hits', subtitle: 'Top Idols' },
+  { id: 'g_galau', title: 'Lagu Galau', query: 'lagu galau sedih indonesia', subtitle: 'Bikin Baper' },
+  { id: 'g_mobil', title: 'Untuk di Mobil', query: 'lagu enak buat nyetir di mobil', subtitle: 'Roadtrip Enak' },
+  { id: 'g_indie', title: 'Indie', query: 'indie indonesia hits santai', subtitle: 'Alternatif Santai' },
+  { id: 'g_mood', title: 'Mood Booster', query: 'mood booster upbeat happy songs', subtitle: 'Penyemangat Hari' },
+  { id: 'g_tidur', title: 'Tidur & Santai', query: 'lofi sleep chill acoustic relaxing', subtitle: 'Rehat Tenang' },
+  { id: 'g_old', title: 'Lagu Old', query: 'lagu nostalgia 90an 2000an', subtitle: '90s & 2000s Hits' },
+  { id: 'g_jazz', title: 'Jazz', query: 'smooth jazz cafe instrumental', subtitle: 'Kopi & Suasana' },
+  { id: 'g_cinta', title: 'Lagu Cinta', query: 'lagu romantis cinta baper', subtitle: 'Manis & Romantis' },
+  { id: 'g_metal', title: 'Metal & Rock', query: 'metal rock hits metallica', subtitle: 'Distorsi Tinggi' },
+  { id: 'g_anime', title: 'Anime & J-Pop', query: 'anime ost j-pop opening', subtitle: 'Soundtrack Jepang' },
+  { id: 'g_gaming', title: 'Gaming & EDM', query: 'gaming edm nocopyright electronic', subtitle: 'Elektronik & Beat' },
+  { id: 'g_klasik', title: 'Klasik & Akustik', query: 'classical piano acoustic instrumental', subtitle: 'Akustik Lembut' },
+  { id: 'g_senja', title: 'Kopi & Senja', query: 'lagu kopi senja sore santai', subtitle: 'Vibes Sore Santai' },
+  { id: 'g_hujan', title: 'Hujan & Syahdu', query: 'lagu hujan syahdu akustik', subtitle: 'Teman Rintik Hujan' },
+  { id: 'g_workout', title: 'Workout & Olahraga', query: 'workout gym running high energy', subtitle: 'Semangat Bergerak' },
 ];
 
 export const SearchScreen: React.FC = () => {
+  const insets = useSafeAreaInsets();
+  const topInset = Math.max(
+    insets.top,
+    Platform.OS === 'android' ? (StatusBar.currentHeight ?? 24) : 20
+  );
+
   const { openArtist } = useArtistStore();
   const [query, setQuery] = useState('');
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [results, setResults] = useState<Track[]>([]);
   const [albums, setAlbums] = useState<AlbumItem[]>([]);
   const [artists, setArtists] = useState<ArtistItem[]>([]);
   const [initialRandomTracks, setInitialRandomTracks] = useState<Track[]>([]);
-  const [isLoadingInitial, setIsLoadingInitial] = useState(false);
+  const [isLoadingInitial, setIsLoadingInitial] = useState(true);
+  const [initialError, setInitialError] = useState<string | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
 
-  // Selected Artist Profile state (Spotify Style Fullscreen)
   const [selectedArtist, setSelectedArtist] = useState<{
     id: string;
     name: string;
@@ -92,7 +105,6 @@ export const SearchScreen: React.FC = () => {
   } | null>(null);
   const [isLoadingArtist, setIsLoadingArtist] = useState(false);
 
-  // Selected Album Detail state (Spotify Style Fullscreen)
   const [selectedAlbum, setSelectedAlbum] = useState<{
     title: string;
     artist: string;
@@ -106,8 +118,34 @@ export const SearchScreen: React.FC = () => {
   const [selectedMenuTrack, setSelectedMenuTrack] = useState<Track | null>(null);
 
   const debounceTimerRef = useRef<any>(null);
-  const { currentTrack, isPlaying, playTrack } = usePlayerStore();
+  const searchSeqRef = useRef(0);
+  const initialScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const resultsListRef = useRef<FlatList<Track>>(null);
+  const artistScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const albumListRef = useRef<FlatList<Track>>(null);
+  const { currentTrack, isPlaying, playTrack, togglePlayPause } = usePlayerStore();
   const { refreshProfileSongs } = useProfileStore();
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        Keyboard.dismiss();
+        initialScrollRef.current?.scrollTo({ y: 0, animated: false });
+        resultsListRef.current?.scrollToOffset({ offset: 0, animated: false });
+        artistScrollRef.current?.scrollTo({ y: 0, animated: false });
+        albumListRef.current?.scrollToOffset({ offset: 0, animated: false });
+        setSelectedArtist(null);
+        setSelectedAlbum(null);
+        setPreviousArtist(null);
+        setIsSearchFocused(false);
+        setQuery('');
+        setResults([]);
+        setAlbums([]);
+        setArtists([]);
+        setSearchError(null);
+      };
+    }, [])
+  );
 
   useEffect(() => {
     loadInitialDiscover();
@@ -116,15 +154,18 @@ export const SearchScreen: React.FC = () => {
   const loadInitialDiscover = async () => {
     try {
       setIsLoadingInitial(true);
-      const tracks = await MusicSearchService.getTrendingTracks();
+      setInitialError(null);
+      const tracks = await MusicSearchService.getTrendingTracks({ throwOnError: true });
       if (Array.isArray(tracks) && tracks.length > 0) {
         const shuffled = [...tracks].sort(() => 0.5 - Math.random());
         const initial = shuffled.slice(0, 5);
         setInitialRandomTracks(initial);
         PlayerManager.prewarmTracks(initial);
+      } else {
+        setInitialRandomTracks([]);
       }
-    } catch (e) {
-      console.warn('Failed to load initial tracks in SearchScreen:', e);
+    } catch {
+      setInitialError('Gagal memuat lagu pilihan. Periksa koneksi internet Anda.');
     } finally {
       setIsLoadingInitial(false);
     }
@@ -139,19 +180,24 @@ export const SearchScreen: React.FC = () => {
       setResults([]);
       setAlbums([]);
       setArtists([]);
+      setSearchError(null);
       setIsLoading(false);
       return;
     }
     setIsLoading(true);
+    setSearchError(null);
+    const seq = ++searchSeqRef.current;
     try {
       const searchRes = await MusicSearchService.searchWithAlbums(trimmed);
+      if (seq !== searchSeqRef.current) return; // a newer search already started
       setResults(searchRes.tracks);
       setAlbums(searchRes.albums);
       setArtists(searchRes.artists);
-    } catch (err) {
-      console.warn('Search error:', err);
+    } catch {
+      if (seq !== searchSeqRef.current) return;
+      setSearchError('Pencarian gagal. Periksa koneksi internet Anda dan coba lagi.');
     } finally {
-      setIsLoading(false);
+      if (seq === searchSeqRef.current) setIsLoading(false);
     }
   };
 
@@ -169,6 +215,7 @@ export const SearchScreen: React.FC = () => {
       setResults([]);
       setAlbums([]);
       setArtists([]);
+      setSearchError(null);
       setIsLoading(false);
       return;
     }
@@ -176,19 +223,17 @@ export const SearchScreen: React.FC = () => {
     setIsLoading(true);
     debounceTimerRef.current = setTimeout(() => {
       performSearch(searchText);
-    }, 200);
+    }, 550);
   };
 
   const handleSearchChange = (text: string) => {
     executeSearch(text);
   };
 
-  // Open Spotify-style Artist Profile (Full Screen)
   const handleSelectArtist = (artist: { id?: string; name: string; artwork?: string }) => {
     openArtist(artist.name, artist.id);
   };
 
-  // Open Album Detail without getting stuck (Full Screen)
   const handleSelectAlbum = async (album: AlbumItem) => {
     setIsLoadingAlbum(true);
     if (selectedArtist) {
@@ -213,8 +258,7 @@ export const SearchScreen: React.FC = () => {
           PlayerManager.prewarmTracks(searchRes.tracks);
         }
       }
-    } catch (e) {
-      console.warn('Failed to load album:', e);
+    } catch {
       setSelectedAlbum({
         title: album.title,
         artist: album.artist,
@@ -251,6 +295,7 @@ export const SearchScreen: React.FC = () => {
     setResults([]);
     setAlbums([]);
     setArtists([]);
+    setSearchError(null);
     setSelectedAlbum(null);
     setSelectedArtist(null);
     setPreviousArtist(null);
@@ -258,51 +303,60 @@ export const SearchScreen: React.FC = () => {
     Keyboard.dismiss();
   };
 
+  const handleTrackPress = (track: Track, list: Track[], sourceType: 'catalog' | 'album') => {
+    if (currentTrack?.id === track.id) {
+      togglePlayPause();
+      return;
+    }
+    playTrack(track, list, sourceType);
+  };
+
   return (
-    <GradientBackground preset="midnightFade">
-      <View style={styles.container}>
-        {/* Fullscreen Overlay 1: Spotify-Style Artist Profile Screen (TIMPA FULL) */}
+    <GradientBackground preset="solid">
+      <FocusTransitionView>
+      <View style={[styles.container, { paddingTop: topInset + 10 }]}>
         {selectedArtist ? (
           <View style={{ flex: 1 }}>
             <TouchableOpacity
               activeOpacity={0.7}
               onPress={() => setSelectedArtist(null)}
+              accessibilityRole="button"
+              accessibilityLabel="Kembali ke pencarian"
               style={styles.backBtn}
             >
-              <ChevronLeft size={22} color={PALETTE.softHighlight} />
+              <ChevronLeft size={22} color={PALETTE.coralAccent} />
               <Text style={styles.backBtnText}>Kembali ke Pencarian</Text>
             </TouchableOpacity>
 
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listContent}>
-              {/* Artist Visual Hero Header */}
+            <ScrollView ref={artistScrollRef} showsVerticalScrollIndicator={false} contentContainerStyle={styles.listContent}>
               <View style={styles.artistHeroBanner}>
                 <Image source={{ uri: selectedArtist.artwork }} style={styles.artistHeroBannerImage} />
                 <View style={styles.artistHeroOverlay}>
                   <View style={styles.verifiedRow}>
-                    <CheckCircle2 size={16} color="#38BDF8" fill="#38BDF8" />
-                    <Text style={styles.verifiedText}>Artis Terverifikasi</Text>
+                    <CheckCircle2 size={15} color={PALETTE.coralAccent} />
+                    <Text style={styles.verifiedText}>Profil Artis</Text>
                   </View>
 
                   <Text style={styles.artistHeroTitle}>{selectedArtist.name}</Text>
                   <Text style={styles.artistHeroSub}>
-                    {selectedArtist.tracks.length} Lagu Populer • Jutaan Pendengar Bulanan
+                    {selectedArtist.tracks.length} Lagu Populer
                   </Text>
 
-                  {/* Play All Button */}
                   <TouchableOpacity
                     activeOpacity={0.8}
                     onPress={handlePlayAllArtist}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Putar semua lagu ${selectedArtist.name}`}
                     style={styles.artistPlayBtn}
                   >
-                    <Play size={18} color="#FFFFFF" fill="#FFFFFF" />
+                    <Play size={16} color={PALETTE.coralInk} fill={PALETTE.coralInk} />
                     <Text style={styles.artistPlayBtnText}>Putar Semua</Text>
                   </TouchableOpacity>
                 </View>
               </View>
 
-              {/* Section: Popular Songs */}
               <View style={styles.sectionHeaderRow}>
-                <Music size={18} color={PALETTE.softHighlight} />
+                <Music size={17} color={PALETTE.coralAccent} />
                 <Text style={styles.sectionHeaderTitle}>Lagu Populer</Text>
               </View>
 
@@ -316,7 +370,7 @@ export const SearchScreen: React.FC = () => {
                         track={item}
                         isActive={isActive}
                         isPlaying={isActive && isPlaying}
-                        onPress={() => playTrack(item, selectedArtist.tracks, 'catalog')}
+                        onPress={() => handleTrackPress(item, selectedArtist.tracks, 'catalog')}
                         onMorePress={(t) => setSelectedMenuTrack(t)}
                       />
                     </View>
@@ -324,11 +378,10 @@ export const SearchScreen: React.FC = () => {
                 );
               })}
 
-              {/* Section: Albums if available */}
               {selectedArtist.albums.length > 0 && (
                 <View style={{ marginTop: 24 }}>
                   <View style={styles.sectionHeaderRow}>
-                    <Disc size={18} color={PALETTE.softHighlight} />
+                    <Disc size={17} color={PALETTE.coralAccent} />
                     <Text style={styles.sectionHeaderTitle}>Album & Diskografi</Text>
                   </View>
                   <ScrollView
@@ -341,6 +394,8 @@ export const SearchScreen: React.FC = () => {
                         key={album.id}
                         activeOpacity={0.8}
                         onPress={() => handleSelectAlbum(album)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Buka album ${album.title}`}
                         style={styles.albumCard}
                       >
                         <Image source={{ uri: album.artwork }} style={styles.albumCardImage} />
@@ -358,14 +413,15 @@ export const SearchScreen: React.FC = () => {
             </ScrollView>
           </View>
         ) : selectedAlbum ? (
-          /* Fullscreen Overlay 2: Selected Album Detail View (TIMPA FULL) */
           <View style={styles.albumDetailContainer}>
             <TouchableOpacity
               activeOpacity={0.7}
               onPress={handleBackFromAlbum}
+              accessibilityRole="button"
+              accessibilityLabel="Kembali"
               style={styles.backBtn}
             >
-              <ChevronLeft size={22} color={PALETTE.softHighlight} />
+              <ChevronLeft size={22} color={PALETTE.coralAccent} />
               <Text style={styles.backBtnText}>
                 {previousArtist ? `Kembali ke ${previousArtist.name}` : 'Kembali ke Pencarian'}
               </Text>
@@ -386,9 +442,11 @@ export const SearchScreen: React.FC = () => {
                   <TouchableOpacity
                     activeOpacity={0.8}
                     onPress={handlePlayAllAlbum}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Putar album ${selectedAlbum.title}`}
                     style={[styles.artistPlayBtn, { marginTop: 10, alignSelf: 'flex-start' }]}
                   >
-                    <Play size={16} color="#FFFFFF" fill="#FFFFFF" />
+                    <Play size={15} color={PALETTE.coralInk} fill={PALETTE.coralInk} />
                     <Text style={styles.artistPlayBtnText}>Putar Semua</Text>
                   </TouchableOpacity>
                 )}
@@ -396,6 +454,7 @@ export const SearchScreen: React.FC = () => {
             </View>
 
             <FlatList
+              ref={albumListRef}
               data={selectedAlbum.tracks}
               keyExtractor={(item) => item.id}
               contentContainerStyle={styles.listContent}
@@ -406,7 +465,7 @@ export const SearchScreen: React.FC = () => {
                     track={item}
                     isActive={isActive}
                     isPlaying={isActive && isPlaying}
-                    onPress={() => playTrack(item, selectedAlbum.tracks, 'album')}
+                    onPress={() => handleTrackPress(item, selectedAlbum.tracks, 'album')}
                     onMorePress={(t) => setSelectedMenuTrack(t)}
                   />
                 );
@@ -414,48 +473,86 @@ export const SearchScreen: React.FC = () => {
             />
           </View>
         ) : (
-          /* Standard Search Screen: Title, Subtitle, Search Bar, Discover & Search Results */
           <>
             <Text style={styles.screenTitle}>Cari Musik & Artis</Text>
             <Text style={styles.screenSubtitle}>
-              Katalog lengkap artis, lagu, dan album.
+              Temukan lagu, album, atau profil artis favoritmu.
             </Text>
 
-            {/* Search Bar */}
-            <View style={styles.searchBarWrapper}>
-              <Search size={20} color={PALETTE.softHighlight} style={styles.searchIcon} />
+            <View
+              style={[
+                styles.searchBarWrapper,
+                isSearchFocused && styles.searchBarFocused,
+              ]}
+            >
+              <Search
+                size={19}
+                color={isSearchFocused || query.length > 0 ? PALETTE.coralAccent : PALETTE.zincMuted}
+                style={styles.searchIcon}
+              />
               <TextInput
                 value={query}
                 onChangeText={handleSearchChange}
-                placeholder="Cari lagu anda.."
-                placeholderTextColor={PALETTE.textMuted}
+                onFocus={() => setIsSearchFocused(true)}
+                onBlur={() => setIsSearchFocused(false)}
+                placeholder="Cari judul lagu, artis, atau album..."
+                placeholderTextColor={PALETTE.zincMuted}
                 style={styles.searchInput}
                 returnKeyType="search"
                 onSubmitEditing={() => performSearch(query)}
                 autoCorrect={false}
+                accessibilityLabel="Kolom pencarian lagu dan artis"
               />
               {query.length > 0 && (
-                <TactileButton onPress={clearSearch} style={styles.clearBtn}>
-                  <X size={18} color={PALETTE.textMuted} />
+                <TactileButton
+                  onPress={clearSearch}
+                  style={styles.clearBtn}
+                  accessibilityLabel="Hapus teks pencarian"
+                >
+                  <X size={18} color={PALETTE.zincMuted} />
                 </TactileButton>
               )}
             </View>
 
             {query.length === 0 ? (
-              /* Initial Discover (Langsung Lagu Rekomendasi Hari Ini + Kotak-Kotak Pilihan Genre) */
               <ScrollView
+                ref={initialScrollRef}
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={styles.initialScroll}
               >
-                {/* 1. Lagu Rekomendasi Hari Ini (Directly under search bar, no number '5') */}
                 <View style={styles.initialTracksSection}>
                   <View style={styles.sectionHeaderRow}>
-                    <Music size={17} color={PALETTE.softHighlight} />
-                    <Text style={styles.sectionHeaderTitle}>Lagu Rekomendasi Hari Ini</Text>
+                    <Music size={17} color={PALETTE.coralAccent} />
+                    <Text style={styles.sectionHeaderTitle}>Lagu Pilihan Hari Ini</Text>
                   </View>
 
                   {isLoadingInitial ? (
-                    <TrackListSkeleton />
+                    <View>
+                      <Text style={styles.loadingHintText}>Memuat lagu pilihan...</Text>
+                      <TrackListSkeleton />
+                    </View>
+                  ) : initialError ? (
+                    <View style={styles.stateCard}>
+                      <AlertCircle size={22} color={PALETTE.coralAccent} />
+                      <Text style={styles.stateTitle}>Koneksi Terganggu</Text>
+                      <Text style={styles.stateBody}>{initialError}</Text>
+                      <TouchableOpacity
+                        activeOpacity={0.82}
+                        onPress={loadInitialDiscover}
+                        accessibilityRole="button"
+                        style={styles.retryBtn}
+                      >
+                        <Text style={styles.retryBtnText}>Coba Lagi</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : initialRandomTracks.length === 0 ? (
+                    <View style={styles.stateCard}>
+                      <Music size={22} color={PALETTE.zincMuted} />
+                      <Text style={styles.stateTitle}>Belum Ada Lagu Pilihan</Text>
+                      <Text style={styles.stateBody}>
+                        Ketik judul lagu atau pilih suasana di bawah untuk mulai mencari.
+                      </Text>
+                    </View>
                   ) : (
                     initialRandomTracks.map((item) => {
                       const isActive = currentTrack?.id === item.id;
@@ -465,7 +562,7 @@ export const SearchScreen: React.FC = () => {
                           track={item}
                           isActive={isActive}
                           isPlaying={isActive && isPlaying}
-                          onPress={() => playTrack(item, initialRandomTracks, 'catalog')}
+                          onPress={() => handleTrackPress(item, initialRandomTracks, 'catalog')}
                           onMorePress={(t) => setSelectedMenuTrack(t)}
                         />
                       );
@@ -473,37 +570,70 @@ export const SearchScreen: React.FC = () => {
                   )}
                 </View>
 
-                {/* 2. Kotak-Kotak Pilihan Genre & Mood (Clean Spotify Browse Grid, No AI Slop Stars) */}
                 <View style={styles.genresSection}>
                   <View style={styles.sectionHeaderRow}>
-                    <Layers size={17} color={PALETTE.softHighlight} />
+                    <Layers size={17} color={PALETTE.coralAccent} />
                     <Text style={styles.sectionHeaderTitle}>Jelajahi Genre & Suasana</Text>
                   </View>
 
                   <View style={styles.genresGrid}>
-                    {EXPLORE_GENRES.map((cat) => (
-                      <TouchableOpacity
-                        key={cat.id}
-                        activeOpacity={0.82}
-                        onPress={() => executeSearch(cat.query)}
-                        style={[styles.genreCard, { backgroundColor: cat.color }]}
-                      >
-                        <View style={styles.genreCardContent}>
-                          <Text style={styles.genreCardTitle}>{cat.title}</Text>
-                          <Text style={styles.genreCardSub}>{cat.subtitle}</Text>
-                        </View>
-                      </TouchableOpacity>
-                    ))}
+                    {EXPLORE_GENRES.map((cat, index) => {
+                      const numLabel = index + 1 < 10 ? `0${index + 1}` : String(index + 1);
+                      return (
+                        <TouchableOpacity
+                          key={cat.id}
+                          activeOpacity={0.8}
+                          onPress={() => executeSearch(cat.query)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Jelajahi ${cat.title}`}
+                          style={styles.genreCard}
+                        >
+                          <View style={styles.genreTopRow}>
+                            <Text style={styles.genreIndexText}>{numLabel}</Text>
+                            <View style={styles.genreAccentTick} />
+                          </View>
+                          <View>
+                            <Text style={styles.genreCardTitle} numberOfLines={1}>
+                              {cat.title}
+                            </Text>
+                            <Text style={styles.genreCardSub} numberOfLines={1}>
+                              {cat.subtitle}
+                            </Text>
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })}
                   </View>
                 </View>
               </ScrollView>
             ) : (
-              /* Search Results (Artist Circles + Albums + Songs) */
               <>
-                {isLoading && <TrackListSkeleton />}
+                {isLoading && (
+                  <View>
+                    <Text style={styles.loadingHintText}>Mencari "{query}"...</Text>
+                    <TrackListSkeleton />
+                  </View>
+                )}
 
-                {!isLoading && results.length > 0 && (
+                {!isLoading && searchError && (
+                  <View style={styles.stateCard}>
+                    <AlertCircle size={24} color={PALETTE.coralAccent} />
+                    <Text style={styles.stateTitle}>Pencarian Gagal</Text>
+                    <Text style={styles.stateBody}>{searchError}</Text>
+                    <TouchableOpacity
+                      activeOpacity={0.82}
+                      onPress={() => performSearch(query)}
+                      accessibilityRole="button"
+                      style={styles.retryBtn}
+                    >
+                      <Text style={styles.retryBtnText}>Coba Lagi</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+
+                {!isLoading && !searchError && results.length > 0 && (
                   <FlatList
+                    ref={resultsListRef}
                     data={results}
                     keyExtractor={(item) => item.id}
                     contentContainerStyle={styles.listContent}
@@ -514,11 +644,10 @@ export const SearchScreen: React.FC = () => {
                     removeClippedSubviews={true}
                     ListHeaderComponent={
                       <View>
-                        {/* Top: Spotify-style Circular Artist Profiles */}
                         {artists.length > 0 && (
                           <View style={styles.artistsSection}>
                             <View style={styles.sectionHeaderRow}>
-                              <Users size={18} color={PALETTE.softHighlight} />
+                              <Users size={17} color={PALETTE.coralAccent} />
                               <Text style={styles.sectionHeaderTitle}>Profil Artis / Band</Text>
                             </View>
                             <ScrollView
@@ -531,6 +660,8 @@ export const SearchScreen: React.FC = () => {
                                   key={art.id}
                                   activeOpacity={0.8}
                                   onPress={() => handleSelectArtist(art)}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Buka profil ${art.name}`}
                                   style={styles.artistCircleCard}
                                 >
                                   <View style={styles.artistCircleWrap}>
@@ -539,21 +670,17 @@ export const SearchScreen: React.FC = () => {
                                   <Text numberOfLines={1} style={styles.artistCircleName}>
                                     {art.name}
                                   </Text>
-                                  <View style={styles.artistTagRow}>
-                                    <CheckCircle2 size={12} color="#38BDF8" fill="#38BDF8" />
-                                    <Text style={styles.artistTagText}>Artis</Text>
-                                  </View>
+                                  <Text style={styles.artistTagText}>Artis</Text>
                                 </TouchableOpacity>
                               ))}
                             </ScrollView>
                           </View>
                         )}
 
-                        {/* Middle: Albums Carousel */}
                         {albums.length > 0 && (
                           <View style={styles.albumsSection}>
                             <View style={styles.albumsHeaderRow}>
-                              <Disc size={18} color={PALETTE.softHighlight} />
+                              <Disc size={17} color={PALETTE.coralAccent} />
                               <Text style={styles.albumsHeaderTitle}>Album & Diskografi</Text>
                             </View>
                             <ScrollView
@@ -566,6 +693,8 @@ export const SearchScreen: React.FC = () => {
                                   key={album.id}
                                   activeOpacity={0.8}
                                   onPress={() => handleSelectAlbum(album)}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Buka album ${album.title}`}
                                   style={styles.albumCard}
                                 >
                                   <Image source={{ uri: album.artwork }} style={styles.albumCardImage} />
@@ -581,9 +710,8 @@ export const SearchScreen: React.FC = () => {
                           </View>
                         )}
 
-                        {/* Songs Header */}
                         <View style={styles.songsHeaderRow}>
-                          <Music size={16} color={PALETTE.textMuted} />
+                          <Music size={16} color={PALETTE.zincMuted} />
                           <Text style={styles.songsHeaderTitle}>Semua Lagu</Text>
                         </View>
                       </View>
@@ -595,7 +723,7 @@ export const SearchScreen: React.FC = () => {
                           track={item}
                           isActive={isActive}
                           isPlaying={isActive && isPlaying}
-                          onPress={() => playTrack(item, results, 'catalog')}
+                          onPress={() => handleTrackPress(item, results, 'catalog')}
                           onMorePress={(t) => setSelectedMenuTrack(t)}
                         />
                       );
@@ -603,12 +731,12 @@ export const SearchScreen: React.FC = () => {
                   />
                 )}
 
-                {!isLoading && results.length === 0 && (
+                {!isLoading && !searchError && results.length === 0 && (
                   <View style={styles.emptyContainer}>
-                    <Disc3 size={48} color={PALETTE.softHighlight} style={{ opacity: 0.6 }} />
+                    <Disc3 size={44} color={PALETTE.zincMuted} />
                     <Text style={styles.emptyTitle}>Tidak ada hasil ditemukan</Text>
                     <Text style={styles.emptyDesc}>
-                      Coba gunakan nama band, penyanyi, atau judul lagu lainnya.
+                      Coba kata kunci judul lagu, nama band, atau artis lainnya.
                     </Text>
                   </View>
                 )}
@@ -617,10 +745,9 @@ export const SearchScreen: React.FC = () => {
           </>
         )}
 
-        {/* Loading Overlay */}
         {(isLoadingAlbum || isLoadingArtist) && (
           <View style={styles.loadingAlbumOverlay}>
-            <ActivityIndicator size="large" color={PALETTE.primary} />
+            <ActivityIndicator size="large" color={PALETTE.coralAccent} />
             <Text style={styles.loadingAlbumText}>
               {isLoadingArtist ? 'Membuka Profil Artis...' : 'Memuat trek album...'}
             </Text>
@@ -628,7 +755,6 @@ export const SearchScreen: React.FC = () => {
         )}
       </View>
 
-      {/* 3-Dots Action Sheet Modal */}
       <TrackMenuModal
         track={selectedMenuTrack}
         visible={Boolean(selectedMenuTrack)}
@@ -637,6 +763,7 @@ export const SearchScreen: React.FC = () => {
           refreshProfileSongs();
         }}
       />
+      </FocusTransitionView>
     </GradientBackground>
   );
 };
@@ -644,30 +771,33 @@ export const SearchScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    paddingTop: 54,
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
   },
   screenTitle: {
-    fontSize: 24,
+    fontSize: 25,
     fontWeight: '800',
     color: PALETTE.textPrimary,
     letterSpacing: -0.5,
   },
   screenSubtitle: {
-    fontSize: 13,
-    color: PALETTE.textMuted,
+    fontSize: 13.5,
+    color: PALETTE.zincMuted,
     marginTop: 4,
     marginBottom: 16,
   },
   searchBarWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(20, 17, 31, 0.95)',
-    borderRadius: 14,
-    paddingHorizontal: 14,
+    backgroundColor: PALETTE.editorialSurface,
+    borderRadius: 12,
+    paddingLeft: 14,
+    paddingRight: 4,
     borderWidth: 1,
-    borderColor: PALETTE.surfaceBorderStrong,
-    marginBottom: 16,
+    borderColor: PALETTE.hairlineBorder,
+    marginBottom: 18,
+  },
+  searchBarFocused: {
+    borderColor: PALETTE.coralAccent,
   },
   searchIcon: {
     marginRight: 10,
@@ -676,13 +806,57 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 48,
     color: PALETTE.textPrimary,
-    fontSize: 14,
+    fontSize: 14.5,
   },
   clearBtn: {
-    padding: 6,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   initialScroll: {
-    paddingBottom: 130,
+    paddingBottom: 144,
+  },
+  loadingHintText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: PALETTE.zincMuted,
+    marginBottom: 8,
+  },
+  stateCard: {
+    backgroundColor: PALETTE.editorialSurface,
+    borderRadius: 14,
+    padding: 20,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: PALETTE.hairlineBorder,
+  },
+  stateTitle: {
+    marginTop: 10,
+    fontSize: 15,
+    fontWeight: '700',
+    color: PALETTE.textPrimary,
+  },
+  stateBody: {
+    marginTop: 4,
+    fontSize: 13,
+    color: PALETTE.zincMuted,
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  retryBtn: {
+    marginTop: 14,
+    minHeight: 44,
+    paddingHorizontal: 18,
+    borderRadius: 10,
+    backgroundColor: PALETTE.coralAccent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  retryBtnText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: PALETTE.coralInk,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -691,14 +865,14 @@ const styles = StyleSheet.create({
   },
   sectionHeaderTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
     color: PALETTE.textPrimary,
     marginLeft: 8,
+    letterSpacing: -0.2,
   },
   initialTracksSection: {
-    marginBottom: 24,
+    marginBottom: 26,
   },
-  // Kotak-Kotak Pilihan Genre & Mood (Browse Cards)
   genresSection: {
     marginBottom: 20,
   },
@@ -706,95 +880,96 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 10,
   },
   genreCard: {
     width: GENRE_CARD_WIDTH,
-    height: 90,
-    borderRadius: 16,
+    minHeight: 84,
+    borderRadius: 12,
     padding: 12,
+    backgroundColor: PALETTE.editorialSurface,
+    borderWidth: 1,
+    borderColor: PALETTE.hairlineBorder,
     justifyContent: 'space-between',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 3,
   },
-  genreCardContent: {
-    flex: 1,
+  genreTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  genreIndexText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: PALETTE.coralAccent,
+    fontVariant: ['tabular-nums'],
+  },
+  genreAccentTick: {
+    width: 14,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
   },
   genreCardTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#FFFFFF',
+    fontSize: 14.5,
+    fontWeight: '700',
+    color: PALETTE.textPrimary,
     letterSpacing: -0.2,
   },
   genreCardSub: {
-    fontSize: 11,
-    color: 'rgba(255, 255, 255, 0.75)',
-    fontWeight: '600',
+    fontSize: 11.5,
+    color: PALETTE.zincMuted,
+    fontWeight: '500',
+    marginTop: 2,
   },
   listContent: {
-    paddingBottom: 130,
+    paddingBottom: 144,
   },
-  // Circular Artist Card (Spotify-Style in Search Results)
   artistsSection: {
-    marginBottom: 20,
+    marginBottom: 22,
   },
   artistsScroll: {
     paddingRight: 16,
   },
   artistCircleCard: {
     alignItems: 'center',
-    width: 105,
-    marginRight: 16,
+    width: 96,
+    marginRight: 14,
+    minHeight: 44,
   },
   artistCircleWrap: {
-    width: 86,
-    height: 86,
-    borderRadius: 43,
+    width: 76,
+    height: 76,
+    borderRadius: 38,
     overflow: 'hidden',
-    backgroundColor: 'rgba(124, 58, 237, 0.3)',
-    borderWidth: 2,
-    borderColor: PALETTE.primary,
-    shadowColor: PALETTE.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 4,
+    backgroundColor: PALETTE.editorialSurface,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
   },
   artistCircleImage: {
     width: '100%',
     height: '100%',
   },
   artistCircleName: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '700',
     color: PALETTE.textPrimary,
     textAlign: 'center',
     marginTop: 8,
     width: '100%',
   },
-  artistTagRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 2,
-  },
   artistTagText: {
     fontSize: 11,
-    color: '#38BDF8',
+    color: PALETTE.zincMuted,
     fontWeight: '600',
-    marginLeft: 3,
+    marginTop: 2,
   },
-  // Artist Profile Hero View (TIMPA FULL)
   artistHeroBanner: {
-    borderRadius: 20,
+    borderRadius: 16,
     overflow: 'hidden',
-    backgroundColor: 'rgba(20, 16, 34, 0.8)',
+    backgroundColor: PALETTE.editorialSurface,
     marginBottom: 20,
     borderWidth: 1,
-    borderColor: 'rgba(167, 139, 250, 0.25)',
+    borderColor: PALETTE.hairlineBorder,
   },
   artistHeroBannerImage: {
     width: '100%',
@@ -802,7 +977,7 @@ const styles = StyleSheet.create({
   },
   artistHeroOverlay: {
     padding: 16,
-    backgroundColor: 'rgba(15, 12, 26, 0.95)',
+    backgroundColor: PALETTE.editorialSurface,
   },
   verifiedRow: {
     flexDirection: 'row',
@@ -811,40 +986,35 @@ const styles = StyleSheet.create({
   },
   verifiedText: {
     fontSize: 12,
-    fontWeight: '600',
-    color: '#38BDF8',
-    marginLeft: 5,
+    fontWeight: '700',
+    color: PALETTE.coralAccent,
+    marginLeft: 6,
   },
   artistHeroTitle: {
-    fontSize: 26,
-    fontWeight: '900',
+    fontSize: 25,
+    fontWeight: '800',
     color: PALETTE.textPrimary,
     letterSpacing: -0.5,
   },
   artistHeroSub: {
-    fontSize: 12,
-    color: PALETTE.textMuted,
+    fontSize: 12.5,
+    color: PALETTE.zincMuted,
     marginTop: 4,
   },
   artistPlayBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    backgroundColor: PALETTE.primary,
+    backgroundColor: PALETTE.coralAccent,
+    minHeight: 44,
     paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 20,
+    borderRadius: 10,
     marginTop: 14,
-    shadowColor: PALETTE.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 8,
-    elevation: 4,
   },
   artistPlayBtnText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-    fontSize: 13,
+    color: PALETTE.coralInk,
+    fontWeight: '800',
+    fontSize: 13.5,
     marginLeft: 8,
   },
   artistTrackRow: {
@@ -853,11 +1023,12 @@ const styles = StyleSheet.create({
   },
   trackIndexNumber: {
     width: 24,
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '700',
-    color: PALETTE.textMuted,
+    color: PALETTE.zincMuted,
     textAlign: 'center',
     marginRight: 4,
+    fontVariant: ['tabular-nums'],
   },
   albumsSection: {
     marginBottom: 16,
@@ -879,22 +1050,23 @@ const styles = StyleSheet.create({
   albumCard: {
     width: 120,
     marginRight: 12,
+    minHeight: 44,
   },
   albumCardImage: {
     width: 120,
     height: 120,
-    borderRadius: 12,
-    backgroundColor: 'rgba(124, 58, 237, 0.2)',
+    borderRadius: 10,
+    backgroundColor: PALETTE.editorialSurface,
     marginBottom: 6,
   },
   albumCardTitle: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '700',
     color: PALETTE.textPrimary,
   },
   albumCardSubtitle: {
     fontSize: 11,
-    color: PALETTE.textMuted,
+    color: PALETTE.zincMuted,
     marginTop: 2,
   },
   songsHeaderRow: {
@@ -906,7 +1078,7 @@ const styles = StyleSheet.create({
   songsHeaderTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: PALETTE.textMuted,
+    color: PALETTE.zincMuted,
     marginLeft: 6,
   },
   albumDetailContainer: {
@@ -915,28 +1087,29 @@ const styles = StyleSheet.create({
   backBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 14,
+    minHeight: 44,
+    marginBottom: 10,
   },
   backBtnText: {
     fontSize: 14,
-    color: PALETTE.softHighlight,
-    fontWeight: '600',
+    color: PALETTE.coralAccent,
+    fontWeight: '700',
     marginLeft: 4,
   },
   albumDetailHeader: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(20, 17, 31, 0.7)',
+    backgroundColor: PALETTE.editorialSurface,
     borderRadius: 16,
     padding: 12,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: PALETTE.surfaceBorder,
+    borderColor: PALETTE.hairlineBorder,
     alignItems: 'center',
   },
   albumDetailImage: {
     width: 90,
     height: 90,
-    borderRadius: 12,
+    borderRadius: 10,
   },
   albumDetailInfo: {
     flex: 1,
@@ -949,19 +1122,19 @@ const styles = StyleSheet.create({
   },
   albumDetailArtist: {
     fontSize: 13,
-    color: PALETTE.softHighlight,
+    color: PALETTE.coralAccent,
     marginTop: 4,
     fontWeight: '600',
   },
   albumDetailCount: {
     fontSize: 12,
-    color: PALETTE.textMuted,
+    color: PALETTE.zincMuted,
     marginTop: 4,
   },
   emptyContainer: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 60,
+    paddingVertical: 56,
     paddingHorizontal: 24,
   },
   emptyTitle: {
@@ -972,10 +1145,10 @@ const styles = StyleSheet.create({
   },
   emptyDesc: {
     fontSize: 13,
-    color: PALETTE.textMuted,
+    color: PALETTE.zincMuted,
     textAlign: 'center',
     marginTop: 6,
-    lineHeight: 18,
+    lineHeight: 19,
   },
   loadingAlbumOverlay: {
     position: 'absolute',
@@ -983,7 +1156,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    backgroundColor: 'rgba(9, 8, 13, 0.82)',
     alignItems: 'center',
     justifyContent: 'center',
   },

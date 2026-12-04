@@ -1,16 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
-  Modal,
   StyleSheet,
   ScrollView,
-  Image,
   TouchableOpacity,
   ActivityIndicator,
-  Dimensions,
   Platform,
+  BackHandler,
+  Animated,
+  Easing,
 } from 'react-native';
+import Image from '../common/ArtworkImage';
 import { StatusBar } from 'expo-status-bar';
 import {
   ChevronLeft,
@@ -29,13 +30,11 @@ import {
   AlbumItem,
 } from '../../services/metadata/musicSearchService';
 import { Track } from '../../types/music';
-import { PALETTE, GRADIENTS } from '../../theme/colors';
+import { PALETTE } from '../../theme/colors';
 import { TrackListItem } from '../player/TrackListItem';
 import { TrackMenuModal } from '../player/TrackMenuModal';
 import { FloatingMiniPlayer } from '../player/FloatingMiniPlayer';
 import { PlayerManager } from '../../services/audio/playerManager';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 const isArtistMatchClient = (songArtist: string, targetArtist: string): boolean => {
   if (!songArtist || !targetArtist) return true;
@@ -72,7 +71,6 @@ export const ArtistProfileModal: React.FC = () => {
     albums: AlbumItem[];
   } | null>(null);
 
-  // Album detail view inside artist profile
   const [selectedAlbum, setSelectedAlbum] = useState<{
     id: string;
     title: string;
@@ -83,9 +81,62 @@ export const ArtistProfileModal: React.FC = () => {
   } | null>(null);
   const [isLoadingAlbum, setIsLoadingAlbum] = useState<boolean>(false);
 
-  // Selected track for more options menu
+  const [shouldRender, setShouldRender] = useState<boolean>(false);
+  const modalTranslateY = useRef(new Animated.Value(56)).current;
+  const modalOpacity = useRef(new Animated.Value(0)).current;
+  const contentOpacity = useRef(new Animated.Value(1)).current;
+
   const [selectedMenuTrack, setSelectedMenuTrack] = useState<Track | null>(null);
   const { refreshProfileSongs } = useProfileStore();
+
+  useEffect(() => {
+    if (isOpen) {
+      setShouldRender(true);
+      modalTranslateY.setValue(52);
+      modalOpacity.setValue(0);
+      Animated.parallel([
+        Animated.timing(modalTranslateY, {
+          toValue: 0,
+          duration: 260,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(modalOpacity, {
+          toValue: 1,
+          duration: 220,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start();
+    } else if (shouldRender) {
+      Animated.parallel([
+        Animated.timing(modalTranslateY, {
+          toValue: 56,
+          duration: 200,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(modalOpacity, {
+          toValue: 0,
+          duration: 180,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start(() => {
+        setShouldRender(false);
+      });
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    contentOpacity.setValue(0.35);
+    Animated.timing(contentOpacity, {
+      toValue: 1,
+      duration: 210,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [selectedAlbum?.id]);
 
   useEffect(() => {
     if (isOpen && artistName) {
@@ -109,7 +160,7 @@ export const ArtistProfileModal: React.FC = () => {
           name: canonicalName,
           artwork:
             data.artwork ||
-            'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=800&q=80',
+            'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=800&q=80',
           tracks: matchedTracks,
           albums: (data.albums || []).filter((a) => isArtistMatchClient(a.artist, canonicalName)),
         });
@@ -117,7 +168,6 @@ export const ArtistProfileModal: React.FC = () => {
           PlayerManager.prewarmTracks(matchedTracks);
         }
       } else {
-        // Fallback: search tracks for this artist
         const searchRes = await MusicSearchService.searchWithAlbums(name);
         const matchedTracks = searchRes.tracks.filter((t) => isArtistMatchClient(t.artist, name));
         setArtistDetails({
@@ -125,7 +175,7 @@ export const ArtistProfileModal: React.FC = () => {
           name: name,
           artwork:
             (searchRes.artists && searchRes.artists[0]?.artwork) ||
-            'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=800&q=80',
+            'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=800&q=80',
           tracks: matchedTracks,
           albums: searchRes.albums.filter((a) => isArtistMatchClient(a.artist, name)),
         });
@@ -188,72 +238,99 @@ export const ArtistProfileModal: React.FC = () => {
     }
   };
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (!isOpen) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (selectedMenuTrack) {
+        setSelectedMenuTrack(null);
+        return true;
+      }
+      if (selectedAlbum) {
+        setSelectedAlbum(null);
+        return true;
+      }
+      closeArtist();
+      return true;
+    });
+    return () => sub.remove();
+  }, [isOpen, selectedMenuTrack, selectedAlbum, closeArtist]);
+
+  if (!shouldRender) return null;
 
   return (
-    <Modal
-      visible={isOpen}
-      animationType="slide"
-      transparent={false}
-      statusBarTranslucent={true}
-      onRequestClose={handleBack}
+    <Animated.View
+      style={[
+        styles.fullscreenOverlay,
+        {
+          opacity: modalOpacity,
+          transform: [{ translateY: modalTranslateY }],
+        },
+      ]}
     >
       <View style={[styles.root, { paddingTop: insets.top || (Platform.OS === 'android' ? 36 : 44) }]}>
         <StatusBar style="light" />
 
-        {/* Top Navigation Bar */}
+        {/* Obsidian Header Navigation */}
         <View style={styles.topNav}>
           <TouchableOpacity
-            activeOpacity={0.7}
+            activeOpacity={0.75}
             onPress={handleBack}
+            accessibilityRole="button"
+            accessibilityLabel="Kembali"
             style={styles.backBtn}
           >
-            <ChevronLeft size={24} color="#FFFFFF" />
+            <ChevronLeft size={22} color={PALETTE.coralAccent} />
             <Text style={styles.backBtnText}>
               {selectedAlbum ? `Kembali ke ${artistDetails?.name || 'Artis'}` : 'Kembali'}
             </Text>
           </TouchableOpacity>
         </View>
 
+        <Animated.View style={{ flex: 1, opacity: contentOpacity }}>
         {isLoading ? (
           <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={PALETTE.primary} />
+            <ActivityIndicator size="large" color={PALETTE.coralAccent} />
             <Text style={styles.loadingText}>Memuat profil {artistName}...</Text>
           </View>
         ) : selectedAlbum ? (
-          /* Album View inside Artist Profile */
+          /* Album Detail View in Obsidian & Coral-Orange */
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
           >
-            <View style={styles.albumHero}>
+            <View style={styles.albumHeroCard}>
               <Image source={{ uri: selectedAlbum.artwork }} style={styles.albumCoverImage} />
               <Text numberOfLines={2} style={styles.albumTitleText}>
                 {selectedAlbum.title}
               </Text>
               <Text style={styles.albumMetaText}>
-                {selectedAlbum.artist} • {selectedAlbum.year}
+                {selectedAlbum.artist} · {selectedAlbum.year}
               </Text>
               <Text style={styles.albumTrackCountText}>
                 {selectedAlbum.tracks.length} Trek Lagu
               </Text>
 
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={handlePlayAll}
-                style={styles.playAllBtn}
-              >
-                <Play size={18} color="#FFFFFF" fill="#FFFFFF" />
-                <Text style={styles.playAllBtnText}>Putar Semua</Text>
-              </TouchableOpacity>
+              {selectedAlbum.tracks.length > 0 && (
+                <TouchableOpacity
+                  activeOpacity={0.82}
+                  onPress={handlePlayAll}
+                  accessibilityRole="button"
+                  style={styles.playAllBtn}
+                >
+                  <Play size={17} color={PALETTE.coralInk} fill={PALETTE.coralInk} />
+                  <Text style={styles.playAllBtnText}>Putar Semua</Text>
+                </TouchableOpacity>
+              )}
             </View>
 
             <View style={styles.trackListContainer}>
               {selectedAlbum.tracks.map((item, index) => {
                 const isActive = currentTrack?.id === item.id;
                 return (
-                  <View key={item.id} style={styles.trackRow}>
-                    <Text style={styles.trackIndex}>{index + 1}</Text>
+                  <View key={`${item.id}_${index}`} style={styles.trackRow}>
+                    <Text style={[styles.trackIndex, isActive && styles.trackIndexActive]}>
+                      {index + 1}
+                    </Text>
                     <View style={{ flex: 1 }}>
                       <TrackListItem
                         track={item}
@@ -267,25 +344,26 @@ export const ArtistProfileModal: React.FC = () => {
                 );
               })}
             </View>
+            <View style={{ height: 110 }} />
           </ScrollView>
         ) : artistDetails ? (
-          /* Main Artist Profile View */
+          /* Artist / Band Profile View in Obsidian & Coral-Orange */
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
           >
-            {/* Artist Visual Hero Header */}
             <View style={styles.artistHeroBanner}>
               <Image
                 source={{ uri: artistDetails.artwork }}
                 style={styles.artistHeroBannerImage}
               />
               <LinearGradient
-                colors={['transparent', 'rgba(10, 6, 20, 0.7)', '#0A0614']}
+                colors={['rgba(9, 8, 13, 0.08)', 'rgba(9, 8, 13, 0.72)', PALETTE.base]}
+                locations={[0, 0.56, 1]}
                 style={styles.artistHeroOverlay}
               >
                 <View style={styles.verifiedRow}>
-                  <CheckCircle2 size={16} color="#38BDF8" fill="#38BDF8" />
+                  <CheckCircle2 size={15} color={PALETTE.coralAccent} fill={PALETTE.coralAccent} />
                   <Text style={styles.verifiedText}>Artis Terverifikasi</Text>
                 </View>
 
@@ -294,23 +372,26 @@ export const ArtistProfileModal: React.FC = () => {
                 </Text>
 
                 <Text style={styles.artistHeroSub}>
-                  {artistDetails.tracks.length} Lagu Populer • Jutaan Pendengar Bulanan
+                  {artistDetails.tracks.length} Lagu Populer · Katalog Resmi
                 </Text>
 
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  onPress={handlePlayAll}
-                  style={styles.playAllBtn}
-                >
-                  <Play size={18} color="#FFFFFF" fill="#FFFFFF" />
-                  <Text style={styles.playAllBtnText}>Putar Semua</Text>
-                </TouchableOpacity>
+                {artistDetails.tracks.length > 0 && (
+                  <TouchableOpacity
+                    activeOpacity={0.82}
+                    onPress={handlePlayAll}
+                    accessibilityRole="button"
+                    style={styles.playAllBtn}
+                  >
+                    <Play size={17} color={PALETTE.coralInk} fill={PALETTE.coralInk} />
+                    <Text style={styles.playAllBtnText}>Putar Semua</Text>
+                  </TouchableOpacity>
+                )}
               </LinearGradient>
             </View>
 
             {/* Section: Lagu Populer */}
             <View style={styles.sectionHeaderRow}>
-              <Music size={18} color={PALETTE.softHighlight} />
+              <Music size={17} color={PALETTE.coralAccent} />
               <Text style={styles.sectionHeaderTitle}>Lagu Populer</Text>
             </View>
 
@@ -318,8 +399,10 @@ export const ArtistProfileModal: React.FC = () => {
               {artistDetails.tracks.map((item, index) => {
                 const isActive = currentTrack?.id === item.id;
                 return (
-                  <View key={item.id} style={styles.trackRow}>
-                    <Text style={styles.trackIndex}>{index + 1}</Text>
+                  <View key={`${item.id}_${index}`} style={styles.trackRow}>
+                    <Text style={[styles.trackIndex, isActive && styles.trackIndexActive]}>
+                      {index + 1}
+                    </Text>
                     <View style={{ flex: 1 }}>
                       <TrackListItem
                         track={item}
@@ -338,7 +421,7 @@ export const ArtistProfileModal: React.FC = () => {
             {artistDetails.albums.length > 0 && (
               <View style={styles.albumSectionContainer}>
                 <View style={styles.sectionHeaderRow}>
-                  <Disc size={18} color={PALETTE.softHighlight} />
+                  <Disc size={17} color={PALETTE.coralAccent} />
                   <Text style={styles.sectionHeaderTitle}>Album & Diskografi</Text>
                 </View>
                 <ScrollView
@@ -351,6 +434,8 @@ export const ArtistProfileModal: React.FC = () => {
                       key={album.id}
                       activeOpacity={0.8}
                       onPress={() => handleSelectAlbum(album)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Buka album ${album.title}`}
                       style={styles.albumCard}
                     >
                       <Image source={{ uri: album.artwork }} style={styles.albumCardImage} />
@@ -366,18 +451,24 @@ export const ArtistProfileModal: React.FC = () => {
               </View>
             )}
 
-            <View style={{ height: 100 }} />
+            <View style={{ height: 110 }} />
           </ScrollView>
         ) : (
           <View style={styles.loadingContainer}>
             <Text style={styles.loadingText}>Tidak dapat menemukan profil artis</Text>
           </View>
         )}
+        </Animated.View>
 
-        {/* Floating Mini Player inside Artist Profile Modal so when user plays a song, the bottom music shape appears immediately */}
+        {isLoadingAlbum && (
+          <View style={styles.albumLoadingOverlay}>
+            <ActivityIndicator size="large" color={PALETTE.coralAccent} />
+            <Text style={styles.loadingText}>Membuka daftar lagu album...</Text>
+          </View>
+        )}
+
         <FloatingMiniPlayer bottomOffset={Math.max(insets.bottom, 16)} />
 
-        {/* Track Menu Modal for 3-dots action on any song (asOverlay prevents Android nested dialog touch blocking) */}
         <TrackMenuModal
           track={selectedMenuTrack}
           visible={Boolean(selectedMenuTrack)}
@@ -388,14 +479,20 @@ export const ArtistProfileModal: React.FC = () => {
           asOverlay={true}
         />
       </View>
-    </Modal>
+    </Animated.View>
   );
 };
 
 const styles = StyleSheet.create({
+  fullscreenOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: PALETTE.base,
+    zIndex: 9997,
+    elevation: 28,
+  },
   root: {
     flex: 1,
-    backgroundColor: '#0A0614',
+    backgroundColor: PALETTE.base,
   },
   topNav: {
     flexDirection: 'row',
@@ -403,20 +500,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     zIndex: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: PALETTE.hairlineBorder,
   },
   backBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 40,
     gap: 6,
     paddingVertical: 6,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    paddingHorizontal: 12,
+    borderRadius: 20,
+    backgroundColor: PALETTE.editorialSurface,
+    borderWidth: 1,
+    borderColor: PALETTE.hairlineBorder,
   },
   backBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
+    color: PALETTE.textPrimary,
+    fontSize: 13.5,
+    fontWeight: '700',
   },
   loadingContainer: {
     flex: 1,
@@ -425,8 +527,17 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   loadingText: {
-    color: PALETTE.textMuted,
+    color: PALETTE.zincSoft,
     fontSize: 14,
+    fontWeight: '600',
+  },
+  albumLoadingOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(9, 8, 13, 0.84)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 12,
+    zIndex: 40,
   },
   scrollContent: {
     paddingBottom: 40,
@@ -435,7 +546,8 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 300,
     position: 'relative',
-    marginBottom: 16,
+    marginBottom: 14,
+    backgroundColor: PALETTE.editorialSurface,
   },
   artistHeroBannerImage: {
     width: '100%',
@@ -448,18 +560,18 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     paddingHorizontal: 20,
-    paddingBottom: 16,
-    paddingTop: 40,
+    paddingBottom: 18,
+    paddingTop: 52,
   },
   verifiedRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 4,
+    marginBottom: 6,
   },
   verifiedText: {
-    color: '#38BDF8',
-    fontSize: 13,
+    color: PALETTE.coralAccent,
+    fontSize: 12.5,
     fontWeight: '700',
     letterSpacing: 0.3,
   },
@@ -467,11 +579,11 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 30,
     fontWeight: '900',
-    letterSpacing: -0.5,
+    letterSpacing: -0.6,
     marginBottom: 4,
   },
   artistHeroSub: {
-    color: 'rgba(255, 255, 255, 0.7)',
+    color: PALETTE.zincSoft,
     fontSize: 13,
     fontWeight: '500',
     marginBottom: 16,
@@ -480,21 +592,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
+    minHeight: 44,
     gap: 8,
-    backgroundColor: PALETTE.primary,
+    backgroundColor: PALETTE.coralAccent,
     paddingHorizontal: 22,
     paddingVertical: 11,
     borderRadius: 24,
-    shadowColor: PALETTE.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 8,
-    elevation: 5,
   },
   playAllBtnText: {
-    color: '#FFFFFF',
+    color: PALETTE.coralInk,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -507,7 +615,8 @@ const styles = StyleSheet.create({
   sectionHeaderTitle: {
     color: '#FFFFFF',
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: '800',
+    letterSpacing: -0.2,
   },
   trackListContainer: {
     paddingHorizontal: 12,
@@ -520,13 +629,17 @@ const styles = StyleSheet.create({
   trackIndex: {
     width: 28,
     textAlign: 'center',
-    color: PALETTE.textMuted,
-    fontSize: 14,
-    fontWeight: '600',
+    color: PALETTE.zincMuted,
+    fontSize: 13.5,
+    fontWeight: '700',
     marginLeft: 4,
+    fontVariant: ['tabular-nums'],
+  },
+  trackIndexActive: {
+    color: PALETTE.coralAccent,
   },
   albumSectionContainer: {
-    marginTop: 16,
+    marginTop: 18,
   },
   albumsScroll: {
     paddingHorizontal: 20,
@@ -534,57 +647,68 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   albumCard: {
-    width: 140,
+    width: 144,
+    backgroundColor: PALETTE.editorialSurface,
+    borderRadius: 14,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: PALETTE.hairlineBorder,
   },
   albumCardImage: {
-    width: 140,
-    height: 140,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    width: '100%',
+    aspectRatio: 1,
+    borderRadius: 10,
+    backgroundColor: '#1E1B26',
     marginBottom: 8,
   },
   albumCardTitle: {
     color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 13.5,
+    fontWeight: '700',
   },
   albumCardSubtitle: {
-    color: PALETTE.textMuted,
+    color: PALETTE.zincSoft,
     fontSize: 12,
     marginTop: 2,
   },
-  // Album Detail in Artist
-  albumHero: {
+  albumHeroCard: {
     alignItems: 'center',
+    marginHorizontal: 16,
+    marginTop: 16,
+    marginBottom: 18,
+    paddingVertical: 22,
     paddingHorizontal: 20,
-    paddingVertical: 20,
+    backgroundColor: PALETTE.editorialSurface,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: PALETTE.hairlineBorder,
   },
   albumCoverImage: {
-    width: 200,
-    height: 200,
+    width: 196,
+    height: 196,
     borderRadius: 16,
     marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.5,
-    shadowRadius: 12,
+    backgroundColor: '#1E1B26',
+    borderWidth: 1,
+    borderColor: PALETTE.hairlineBorder,
   },
   albumTitleText: {
     color: '#FFFFFF',
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: '800',
     textAlign: 'center',
     marginBottom: 4,
+    letterSpacing: -0.3,
   },
   albumMetaText: {
-    color: PALETTE.softHighlight,
-    fontSize: 15,
-    fontWeight: '600',
+    color: PALETTE.coralAccent,
+    fontSize: 14.5,
+    fontWeight: '700',
     marginBottom: 4,
   },
   albumTrackCountText: {
-    color: PALETTE.textMuted,
-    fontSize: 13,
+    color: PALETTE.zincSoft,
+    fontSize: 12.5,
     marginBottom: 16,
   },
 });

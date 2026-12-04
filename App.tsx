@@ -1,6 +1,6 @@
 import 'react-native-gesture-handler';
-import React, { Component, ErrorInfo, ReactNode, useEffect, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet } from 'react-native';
+import React, { Component, ErrorInfo, ReactNode, useEffect, useRef, useState } from 'react';
+import { View, Text, ScrollView, StyleSheet, LogBox, Animated, Easing } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppNavigator } from './src/navigation/AppNavigator';
@@ -8,6 +8,13 @@ import { AnimatedSplashScreen } from './src/components/common/AnimatedSplashScre
 import { PlayerManager } from './src/services/audio/playerManager';
 import { getDatabase } from './src/services/storage/database';
 import { initProfileStore } from './src/store/useProfileStore';
+
+// Suppress third-party/Expo Go platform notices that render a bottom LogBox bar over navigation tabs
+LogBox.ignoreLogs([
+  'Due to changes in Android\'s permission requirements',
+  'ImageBackground is deprecated',
+  'expo-audio playback service',
+]);
 
 interface Props {
   children: ReactNode;
@@ -52,6 +59,9 @@ class RootErrorBoundary extends Component<Props, State> {
 
 export default function App() {
   const [isSplashActive, setIsSplashActive] = useState(true);
+  const homeRevealOpacity = useRef(new Animated.Value(0)).current;
+  const homeRevealScale = useRef(new Animated.Value(0.965)).current;
+  const homeRevealTranslateY = useRef(new Animated.Value(16)).current;
 
   useEffect(() => {
     // Warm up native audio engine & SQLite storage & profile on app mount
@@ -60,13 +70,50 @@ export default function App() {
     getDatabase().catch(() => {});
   }, []);
 
+  const handleRevealHome = () => {
+    Animated.parallel([
+      Animated.timing(homeRevealOpacity, {
+        toValue: 1,
+        duration: 520,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(homeRevealScale, {
+        toValue: 1,
+        duration: 520,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(homeRevealTranslateY, {
+        toValue: 0,
+        duration: 520,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
+
   return (
     <RootErrorBoundary>
-      <SafeAreaProvider style={{ flex: 1, backgroundColor: '#000000' }}>
+      <SafeAreaProvider style={{ flex: 1, backgroundColor: '#09080D' }}>
         <StatusBar style="light" />
-        <AppNavigator />
+        <Animated.View
+          style={{
+            flex: 1,
+            backgroundColor: '#09080D',
+            opacity: isSplashActive ? homeRevealOpacity : 1,
+            transform: isSplashActive
+              ? [{ scale: homeRevealScale }, { translateY: homeRevealTranslateY }]
+              : [],
+          }}
+        >
+          <AppNavigator />
+        </Animated.View>
         {isSplashActive && (
-          <AnimatedSplashScreen onFinish={() => setIsSplashActive(false)} />
+          <AnimatedSplashScreen
+            onStartReveal={handleRevealHome}
+            onFinish={() => setIsSplashActive(false)}
+          />
         )}
       </SafeAreaProvider>
     </RootErrorBoundary>
