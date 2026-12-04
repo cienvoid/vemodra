@@ -6,9 +6,9 @@ Aplikasi pemutar dan streaming musik Android modern yang dirancang untuk kenyama
 
 <br>
 
-<!-- Tombol Download Versi Modern & Estetik -->
+<!-- Tombol Download Jelas & Kontras untuk Mode Gelap/Terang -->
 <a href="https://github.com/cienvoid/vemodra/releases/download/v1.2.5/Vemodra-v1.2.5.apk">
-  <img src="https://img.shields.io/badge/📥_Download_APK_v1.2.5-3DDC84?style=for-the-badge&logo=android&logoColor=black&color=121212" alt="Download Vemodra APK" height="52">
+  <img src="https://img.shields.io/badge/📥_DOWNLOAD_APK_(v1.2.5)-00E676?style=for-the-badge&logo=android&logoColor=black&color=00C853" alt="Download Vemodra APK" height="56">
 </a>
 
 <p style="font-size: 13px; color: #888; margin-top: 10px;">
